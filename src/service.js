@@ -685,6 +685,8 @@ export function createService(ctx) {
       contact_email: (v) => { v = str(v, 254).toLowerCase(); if (v && !isEmail(v)) throw new HttpError(400, 'Contact email is invalid.'); return v; },
       facebook: (v) => str(v, 120).replace(/^https?:\/\/(www\.)?(instagram|facebook)\.com\//i, '').replace(/^@/, '').replace(/\/+$/, ''), // Instagram handle (key kept for compatibility)
       terms_text_ar: (v) => { v = String(v ?? '').replace(/\r\n/g, '\n').trim().slice(0, 20000); if (v.length < 20) throw new HttpError(400, 'Arabic Terms & Conditions text is too short.'); return v; },
+      trade_license: (v) => str(v, 120),
+      ...Object.fromEntries(['privacy_text', 'privacy_text_ar', 'refund_text', 'refund_text_ar', 'delivery_text', 'delivery_text_ar'].map((k) => [k, (v) => { v = String(v ?? '').replace(/\r\n/g, '\n').trim().slice(0, 20000); if (v.length < 20) throw new HttpError(400, 'Policy text is too short.'); return v; }])),
       terms_text: (v) => { v = String(v ?? '').replace(/\r\n/g, '\n').trim().slice(0, 20000); if (v.length < 20) throw new HttpError(400, 'Terms & Conditions text is too short.'); return v; },
       closed_days: (v) => {
         const arr = (Array.isArray(v) ? v : String(v).split(',')).map((x) => String(x).trim()).filter((x) => x !== '');

@@ -4,6 +4,7 @@ import { PLATFORMS } from './service.js';
 import { renderInvoicePdf } from './invoice.js';
 import { buildXlsx } from './xlsx.js';
 import { buildIcs } from './ics.js';
+import { POLICY_DOCS } from './policies.js';
 import { parseDateKey, dubaiMidnight, DAY, fmtRange, fmtStamp, money } from './time.js';
 import { isEmail, clampStr } from './util.js';
 
@@ -46,12 +47,13 @@ export function registerRoutes(app, ctx) {
   });
   app.get('/api/contact', (req, res) => {
     const s = ctx.settings();
-    res.json({ company: s.company_name, companyAr: s.company_name_ar, phone: s.contact_phone, email: s.contact_email, facebook: s.facebook, instagram: s.facebook, address: s.company_address });
+    res.json({ company: s.company_name, companyAr: s.company_name_ar, phone: s.contact_phone, email: s.contact_email, facebook: s.facebook, instagram: s.facebook, address: s.company_address, license: s.trade_license, trn: s.company_trn, vatRate: s.vat_rate });
   });
   app.get('/api/terms', (req, res) => {
     const s = ctx.settings();
     const ar = req.query.lang === 'ar';
-    res.json({ company: ar ? s.company_name_ar || s.company_name : s.company_name, text: ar ? s.terms_text_ar || s.terms_text : s.terms_text });
+    const doc = POLICY_DOCS.includes(req.query.doc) ? req.query.doc : 'terms';
+    res.json({ company: ar ? s.company_name_ar || s.company_name : s.company_name, text: ar ? s[`${doc}_text_ar`] || s[`${doc}_text`] : s[`${doc}_text`] });
   });
 
   app.get('/api/slots', (req, res) => {

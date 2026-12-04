@@ -82,5 +82,6 @@ dialog{border:0;border-radius:14px;padding:0;max-width:min(560px,94vw);width:100
 .site-foot .k{color:var(--muted)}
 .site-foot a{font-weight:600;text-decoration:none}
 .site-foot a.wa{font-size:.75rem;padding:1px 8px;border-radius:999px;background:#e7f7ee;color:#137a3e}
+.site-foot ul.legal{margin-top:4px;font-size:.8rem}
 .site-foot .name{margin:4px 0 0;text-align:center;font-size:.75rem;color:var(--muted)}
 @media print{.site-foot{display:none}}

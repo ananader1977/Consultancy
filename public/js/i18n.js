@@ -27,7 +27,8 @@ const D = {
     noSlots: 'No free slots this week. Try the next week.',
     onlyAvail: (h) => `Only available slots are shown. Free rescheduling up to ${h} hours before your appointment.`,
     fullName: 'Name *', mobile: 'Mobile (with country code) *', email: 'Email *', platform: 'How should we connect? *', platformName: (p) => p,
-    termsA: 'I have read and accept the ', termsLink: 'Terms & Conditions', termsB: ', including the rules for changing my appointment. *',
+    termsA: 'I have read and accept the ', termsLink: 'Terms & Conditions', privacyLink: 'Privacy Policy', refundLink: 'Cancellation & Refund Policy', deliveryLink: 'Service Delivery & Payment', andL: ' and ', termsB: ', including the rules for changing my appointment. *',
+    licenseL: 'Trade licence', trnL: 'TRN', cardsL: 'We accept Visa and Mastercard. Secure card payment, prices in AED including VAT.',
     notMedicalTitle: '', notMedical: [
       "At Lama Alsafadi Research & Experiment Development on Social Science,",
       "We provide specialised services in preparing experimental and developmental studies and research in the social sciences, including psychology and sociology, as well as studies related to educational technologies and the development of new methods for their practical application.",
@@ -89,7 +90,8 @@ const D = {
     noSlots: 'لا توجد مواعيد متاحة هذا الأسبوع. جرّب الأسبوع التالي.',
     onlyAvail: (h) => `تظهر المواعيد المتاحة فقط. إعادة الجدولة مجانية حتى ${hrsAr(h)} قبل موعدك.`,
     fullName: 'الاسم *', mobile: 'رقم الجوال (مع رمز الدولة) *', email: 'البريد الإلكتروني *', platform: 'طريقة الاتصال *', platformName: (p) => ({ 'Phone call': 'مكالمة هاتفية', Zoom: 'زوم', Botim: 'بوتيم', 'Microsoft Teams': 'مايكروسوفت تيمز' }[p] || p),
-    termsA: 'قرأت وأوافق على ', termsLink: 'الشروط والأحكام', termsB: '، بما في ذلك قواعد تغيير الموعد. *',
+    termsA: 'قرأت وأوافق على ', termsLink: 'الشروط والأحكام', privacyLink: 'سياسة الخصوصية', refundLink: 'سياسة الإلغاء واسترداد المبالغ', deliveryLink: 'تقديم الخدمة والدفع', andL: ' و', termsB: '، بما في ذلك قواعد تغيير الموعد. *',
+    licenseL: 'الرخصة التجارية', trnL: 'الرقم الضريبي', cardsL: 'نقبل فيزا وماستركارد. دفع آمن بالبطاقة، والأسعار بالدرهم شاملة ضريبة القيمة المضافة.',
     notMedicalTitle: '', notMedical: [
       'في لما الصفدي للدراسات الإجتماعية،،،',
       'نحن نقدم خدمات متخصصة في إعداد الدراسات والبحوث التجريبية والتطويرية في مجال العلوم الاجتماعية، بما في ذلك علم النفس وعلم الاجتماع، بالإضافة إلى الدراسات المتعلقة بتقنيات التعليم وتطوير طرق جديدة لتطبيقاتها العملية.',
@@ -184,6 +186,9 @@ async function addFooter() {
   if (c.email) items.push(el('li', {}, el('span', { class: 'k' }, T.emailF), el('a', { href: `mailto:${c.email}`, dir: 'ltr' }, c.email)));
   if (c.facebook) items.push(el('li', {}, el('span', { class: 'k' }, T.facebookL), el('a', { href: `https://www.instagram.com/${encodeURIComponent(c.facebook)}`, target: '_blank', rel: 'noopener', dir: 'ltr' }, c.facebook)));
   const name = AR ? c.companyAr || BRAND_AR : c.company;
-  const foot = el('footer', { class: 'site-foot' }, el('div', { class: 'wrap' }, el('ul', {}, el('li', { class: 'h' }, T.contactUs), ...items), el('p', { class: 'name' }, name)));
+  const docs = [['terms', T.termsLink], ['privacy', T.privacyLink], ['refund', T.refundLink], ['delivery', T.deliveryLink]];
+  const links = el('ul', { class: 'legal' }, ...docs.map(([d, l]) => el('li', {}, el('a', { href: `/terms.html?doc=${d}` }, l))));
+  const legal = [AR ? c.companyAr || BRAND_AR : c.company, c.license && `${T.licenseL}: ${c.license}`, c.trn && `${T.trnL}: ${c.trn}`, c.address].filter(Boolean).join(' · ');
+  const foot = el('footer', { class: 'site-foot' }, el('div', { class: 'wrap' }, el('ul', {}, el('li', { class: 'h' }, T.contactUs), ...items), links, el('p', { class: 'name' }, legal || name), el('p', { class: 'name' }, T.cardsL)));
   document.body.append(foot);
 }

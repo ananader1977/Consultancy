@@ -3,9 +3,11 @@ import { T, AR, setupPage } from '/js/i18n.js';
 setupPage();
 const app = $('#app');
 try {
-  const t = await api('GET', `/api/terms?lang=${AR ? 'ar' : 'en'}`);
+  const doc = new URLSearchParams(location.search).get('doc') || 'terms';
+  const t = await api('GET', `/api/terms?doc=${encodeURIComponent(doc)}&lang=${AR ? 'ar' : 'en'}`);
   $('#brand').textContent = t.company;
   const blocks = String(t.text || '').split(/\n\s*\n/);
+  document.title = `${blocks[0].split('\n')[0]} · ${t.company}`;
   const out = [];
   blocks.forEach((b, i) => {
     const lines = b.split('\n');

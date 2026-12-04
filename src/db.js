@@ -2,8 +2,11 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { POLICY_DEFAULTS } from './policies.js';
 
 export const SETTING_DEFAULTS = {
+  ...POLICY_DEFAULTS,
+  trade_license: '',
   company_name: 'LAMA ALSAFADI RESEARCH & EXPERIMENT DEVELOPMENT ON SOCIAL SCIENCE',
   company_address: '',
   company_trn: '',

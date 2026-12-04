@@ -67,7 +67,7 @@ function render() {
       h('input', { type: 'radio', name: 'paymentMethod', value: m, checked: S.pm === m, onchange: () => { S.pm = m; render(); } }),
       h('span', {}, m === 'card' ? T.pmCard : m === 'bank_transfer' ? T.pmBank : T.pmCash, m !== 'card' ? h('div', { class: 'small muted' }, (m === 'bank_transfer' ? T.pmBankHint : T.pmCashHint)(cfg.offlineHoldHours)) : null))))] : null,
     h('label', { class: 'terms' }, h('input', { type: 'checkbox', id: 'terms', name: 'acceptTerms', required: true }),
-      h('span', {}, T.termsA, h('a', { href: '/terms.html', target: '_blank', rel: 'noopener' }, T.termsLink), T.termsB)),
+      h('span', {}, T.termsA, h('a', { href: '/terms.html', target: '_blank', rel: 'noopener' }, T.termsLink), AR ? '، ' : ', ', h('a', { href: '/terms.html?doc=privacy', target: '_blank', rel: 'noopener' }, T.privacyLink), T.andL, h('a', { href: '/terms.html?doc=refund', target: '_blank', rel: 'noopener' }, T.refundLink), T.termsB)),
     Array.isArray(T.notMedical)
       ? h('div', { class: 'notice', role: 'note' }, T.notMedical.map((x, i) => (i === 0 ? h('p', {}, h('b', {}, x)) : h('p', {}, x))))
       : h('p', { class: 'notice', role: 'note' }, h('b', {}, T.notMedicalTitle), ' ', T.notMedical),
