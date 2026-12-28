@@ -228,6 +228,7 @@ describe('payment, invoice and notifications', () => {
     const ok = await app.call('GET', `/api/invoices/${st.invoiceNumber}/pdf?t=${st.invoiceToken}`, undefined, { raw: true });
     assert.equal(ok.status, 200);
     assert.equal(ok.headers.get('content-type'), 'application/pdf');
+    assert.ok(ok.headers.get('content-disposition').includes(`filename="${st.reference}.pdf"`), 'file is named after the booking reference');
     const buf = Buffer.from(await ok.arrayBuffer());
     assert.equal(buf.subarray(0, 5).toString(), '%PDF-');
     assert.ok(buf.toString('latin1').includes('%%EOF'));
@@ -243,7 +244,7 @@ describe('payment, invoice and notifications', () => {
     assert.ok(clientMail, 'client email');
     assert.ok(ownerMail, 'owner email');
     assert.ok(wa, 'whatsapp message');
-    assert.match(clientMail.attachment, /INV-2026-000001\.pdf/);
+    assert.match(clientMail.attachment, /CO-2610-00001\.pdf/);
     assert.match(clientMail.attachment, /\.ics/);
     assert.match(clientMail.subject, /Booking confirmed/);
     assert.match(ownerMail.subject, /^\[Admin\]/);
@@ -521,4 +522,13 @@ describe('no WhatsApp API', () => {
       assert.equal(app.ctx.db.prepare("SELECT COUNT(*) n FROM outbox WHERE channel='whatsapp'").get().n, 0);
     } finally { app.close(); }
   });
+});
+
+test('a malformed cookie does not crash the server', async () => {
+  const app = await startTestApp();
+  try {
+    const r = await app.call('GET', '/api/config', undefined, { headers: { Cookie: 'co_session=%' } });
+    assert.equal(r.status, 200);
+    assert.equal((await app.call('GET', '/api/config')).status, 200);
+  } finally { await app.close(); }
 });

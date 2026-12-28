@@ -115,7 +115,7 @@ export function registerRoutes(app, ctx) {
   const pdf = (res, buf, name) => res.send(buf, 'application/pdf', 200, { 'Content-Disposition': `inline; filename="${name}"` });
   app.get('/api/invoices/:number/pdf', (req, res) => {
     const inv = invoiceByNumber(req);
-    pdf(res, renderInvoicePdf(inv, { contact: ctx.settings() }), `${inv.number}.pdf`);
+    pdf(res, renderInvoicePdf(inv, { contact: ctx.settings() }), `${inv.reference}.pdf`);
   });
   app.get('/api/invoices/:number/credit-note.pdf', (req, res) => {
     const inv = invoiceByNumber(req);
@@ -361,7 +361,7 @@ export function registerRoutes(app, ctx) {
   };
   app.get('/api/admin/invoices/:id/pdf', admin, (req, res) => {
     const inv = invoiceById(req);
-    pdf(res, renderInvoicePdf(inv, { contact: ctx.settings() }), `${inv.number}.pdf`);
+    pdf(res, renderInvoicePdf(inv, { contact: ctx.settings() }), `${inv.reference}.pdf`);
   });
   app.get('/api/admin/invoices/:id/credit-note.pdf', admin, (req, res) => {
     const inv = invoiceById(req);

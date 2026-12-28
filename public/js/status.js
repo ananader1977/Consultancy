@@ -8,6 +8,7 @@ async function load() {
   let b;
   try { b = await api('GET', `/api/bookings/${encodeURIComponent(ref)}/status?t=${encodeURIComponent(t)}`); }
   catch (e) { return void app.replaceChildren(h('div', { class: 'alert bad' }, e.message)); }
+  document.title = b.reference; // Print / Save as PDF uses the page title as the file name
   const manage = `/manage.html?ref=${encodeURIComponent(ref)}&t=${encodeURIComponent(t)}`;
   const kids = [h('h1', {}, b.status === 'confirmed' ? T.confirmedTitle : b.status === 'pending' ? T.waitingPay : T.bookingIs(T.badge[b.status] || b.status))];
   if (b.status === 'confirmed') kids.push(h('div', { class: 'alert good' }, b.hasEmail ? T.thanks : T.thanksNoEmail));

@@ -20,7 +20,7 @@ const LINE = '#d1d5db';
 export function renderInvoicePdf(inv, { creditNote = false, contact = null } = {}) {
   const docNo = creditNote ? inv.credit_note_number : inv.number;
   const docDate = creditNote ? inv.credit_note_at : inv.issued_at;
-  const pdf = new Pdf({ title: `${creditNote ? 'Tax Credit Note' : 'Tax Invoice'} ${docNo}`, author: inv.supplier_name });
+  const pdf = new Pdf({ title: `${creditNote ? 'Tax Credit Note' : 'Tax Invoice'} ${creditNote ? docNo : inv.reference || docNo}`, author: inv.supplier_name });
   const L = 45;
   const R = PAGE_W - 45;
   const sign = creditNote ? -1 : 1;

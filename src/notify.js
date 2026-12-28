@@ -90,7 +90,7 @@ export function createNotifier(ctx) {
     ),
   });
   const invoiceAttachment = (inv, creditNote = false) => ({
-    filename: `${creditNote ? inv.credit_note_number : inv.number}.pdf`,
+    filename: `${creditNote ? inv.credit_note_number : inv.reference}.pdf`,
     contentType: 'application/pdf',
     content: renderInvoicePdf({ ...inv, reference: inv.reference }, { creditNote, contact: ctx.settings() }),
   });
