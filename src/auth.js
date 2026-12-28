@@ -28,8 +28,8 @@ export function safeEqual(a, b) {
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 }
 
-export function signSession(secret, adminId, now) {
-  const payload = Buffer.from(JSON.stringify({ uid: adminId, exp: now + SESSION_TTL_MS })).toString('base64url');
+export function signSession(secret, adminId, now, sv = 0) {
+  const payload = Buffer.from(JSON.stringify({ uid: adminId, sv, exp: now + SESSION_TTL_MS })).toString('base64url');
   return `${payload}.${hmac(secret, payload)}`;
 }
 
@@ -53,8 +53,13 @@ export function validatePasswordStrength(pw) {
 export function createAuth(ctx) {
   const secret = () => ctx.db.prepare("SELECT value FROM settings WHERE key='_secret'").get().value;
 
+  const version = (id) => ctx.db.prepare('SELECT sv FROM admins WHERE id=?').get(id)?.sv ?? 0;
+  /** Invalidates every session of this admin (logout, password change). */
+  function revokeSessions(adminId) {
+    ctx.db.prepare('UPDATE admins SET sv=sv+1 WHERE id=?').run(adminId);
+  }
   function startSession(res, adminId) {
-    res.setCookie(SESSION_COOKIE, signSession(secret(), adminId, ctx.now()), {
+    res.setCookie(SESSION_COOKIE, signSession(secret(), adminId, ctx.now(), version(adminId)), {
       maxAge: SESSION_TTL_MS / 1000,
       secure: ctx.config.secureCookies,
     });
@@ -65,7 +70,9 @@ export function createAuth(ctx) {
   function currentAdmin(req) {
     const s = readSession(secret(), req.cookies[SESSION_COOKIE], ctx.now());
     if (!s) return null;
-    return ctx.db.prepare('SELECT id,email,name FROM admins WHERE id=?').get(s.uid) || null;
+    const a = ctx.db.prepare('SELECT id,email,name,sv FROM admins WHERE id=?').get(s.uid);
+    if (!a || a.sv !== (s.sv ?? 0)) return null;
+    return { id: a.id, email: a.email, name: a.name };
   }
   /** Middleware: requires a valid admin session; mutating requests also need the CSRF header. */
   function requireAdmin(req) {
@@ -76,7 +83,7 @@ export function createAuth(ctx) {
     }
     req.admin = admin;
   }
-  return { startSession, endSession, currentAdmin, requireAdmin };
+  return { startSession, endSession, revokeSessions, currentAdmin, requireAdmin };
 }
 
 export function ensureAdmin(ctx) {

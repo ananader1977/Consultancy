@@ -8,6 +8,7 @@ import { safeEqual, hmac } from './auth.js';
 
 export const PLATFORMS = ['Phone call', 'Zoom', 'Botim'];
 export const PAY_METHODS = ['card', 'bank_transfer', 'cash'];
+const MAX_UNPAID_HOLDS = 2; // per mobile number, stops one person blocking the calendar with unpaid holds
 const LEGACY_PLATFORMS = ['Microsoft Teams']; // kept valid for bookings made before Oct 2026
 const ACTIVE_SQL = "('pending','confirmed','refund_requested')";
 const isUnique = (e) => /UNIQUE/i.test(String(e?.message));
@@ -140,6 +141,9 @@ export function createService(ctx) {
 
     const booking = tx(() => {
       expireDue();
+      if (actor === 'customer' && q("SELECT COUNT(*) n FROM bookings WHERE mobile=? AND status='pending'").get(cust.mobile).n >= MAX_UNPAID_HOLDS) {
+        throw new HttpError(429, 'You already have unpaid bookings on hold. Please pay for them or wait until they expire before booking again.');
+      }
       const slot = q('SELECT * FROM slots WHERE id=?').get(slotId);
       if (!slot || slot.blocked) throw new HttpError(409, 'This time slot is not available. Please choose another.');
       if (slot.start_ts <= now) throw new HttpError(409, 'This time slot has already started. Please choose another.');

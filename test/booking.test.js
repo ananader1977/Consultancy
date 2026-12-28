@@ -532,3 +532,39 @@ test('a malformed cookie does not crash the server', async () => {
     assert.equal((await app.call('GET', '/api/config')).status, 200);
   } finally { await app.close(); }
 });
+
+test('one mobile number cannot hold more than 2 unpaid bookings', async () => {
+  const app = await startTestApp();
+  try {
+    const hold = (n) => app.book(app.slot(2, 10 + n).id, { mobile: '+971501234567' });
+    assert.equal((await hold(0)).status, 201);
+    assert.equal((await hold(1)).status, 201);
+    assert.equal((await hold(2)).status, 429);
+    // a different number is not affected
+    assert.equal((await app.book(app.slot(2, 13).id, { mobile: "+971509999999" })).status, 201);
+  } finally { await app.close(); }
+});
+
+test('logout and password change end every other admin session', async () => {
+  const app = await startTestApp();
+  try {
+    const signIn = async () => {
+      const r = await fetch(app.base + '/api/admin/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'admin@test.local', password: 'TestPass12345' }) });
+      return r.headers.get('set-cookie').split(';')[0];
+    };
+    const me = async (c) => (await fetch(app.base + '/api/admin/me', { headers: { Cookie: c } })).status;
+    const a = await signIn(), b = await signIn();
+    assert.equal(await me(a), 200);
+    assert.equal(await me(b), 200);
+    // password change: this browser stays signed in (gets a new cookie), the other is out
+    const r = await fetch(app.base + '/api/admin/password', { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: a, 'X-Requested-With': 'co' }, body: JSON.stringify({ current: 'TestPass12345', password: 'NewPass123456' }) });
+    assert.equal(r.status, 200);
+    const a2 = r.headers.get('set-cookie').split(';')[0];
+    assert.equal(await me(b), 401);
+    assert.equal(await me(a), 401);
+    assert.equal(await me(a2), 200);
+    // logout from one device signs out all
+    await fetch(app.base + '/api/admin/logout', { method: 'POST', headers: { Cookie: a2, 'X-Requested-With': 'co' } });
+    assert.equal(await me(a2), 401);
+  } finally { await app.close(); }
+});

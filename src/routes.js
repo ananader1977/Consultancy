@@ -62,7 +62,7 @@ export function registerRoutes(app, ctx) {
   });
 
   app.post('/api/bookings', async (req, res) => {
-    limit(`book:${ip(req)}`, 12, 10 * 60 * 1000);
+    limit(`book:${ip(req)}`, 5, 60 * 60 * 1000);
     const body = await req.json();
     const { booking, checkoutUrl } = await svc.createBooking(body);
     res.json({ reference: booking.reference, token: booking.manage_token, checkoutUrl, lockExpires: booking.lock_expires, total: booking.total }, 201);
@@ -198,6 +198,8 @@ export function registerRoutes(app, ctx) {
     res.json({ admin: { id: row.id, email: row.email, name: row.name } });
   });
   app.post('/api/admin/logout', (req, res) => {
+    const a = ctx.auth.currentAdmin(req);
+    if (a) ctx.auth.revokeSessions(a.id); // signs out every device, not just this browser
     ctx.auth.endSession(res);
     res.json({ ok: true });
   });
@@ -212,6 +214,8 @@ export function registerRoutes(app, ctx) {
     if (!verifyPassword(String(current), row.password_hash)) throw new HttpError(403, 'Current password is incorrect.');
     validatePasswordStrength(password);
     ctx.db.prepare('UPDATE admins SET password_hash=? WHERE id=?').run(hashPassword(password), req.admin.id);
+    ctx.auth.revokeSessions(req.admin.id);
+    ctx.auth.startSession(res, req.admin.id); // keep this browser signed in, end all others
     res.json({ ok: true });
   });
   app.get('/api/admin/admins', admin, (req, res) => res.json({ admins: ctx.db.prepare('SELECT id,email,name,created_at FROM admins ORDER BY id').all() }));
