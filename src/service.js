@@ -598,6 +598,37 @@ export function createService(ctx) {
     lock_expires: b.lock_expires, terms_accepted_at: b.terms_accepted_at, paid_at: b.paid_at, created_at: b.created_at, payment_ref: b.payment_ref,
   });
 
+  /** Bookings made with a real payment gateway (not the demo checkout or a manual "mark paid"). */
+  const isLive = (b) => !!b.payment_ref && !/^(mock_|pi_mock_|MANUAL)/.test(b.payment_ref);
+  function resetPreview() {
+    const rows = q('SELECT id,reference,customer_name,status,payment_status,payment_method,payment_ref,paid_at,total,start_ts FROM bookings ORDER BY id').all();
+    return rows.map((b) => ({ ...b, live: isLive(b) && b.payment_status === 'paid' }));
+  }
+  /** Deletes every booking, invoice, payment session, message and audit line except the bookings in keepIds. A backup copy is written first. */
+  function resetData(keepIds, actor) {
+    const keep = [...new Set(keepIds.map(Number).filter(Number.isInteger))];
+    const found = keep.filter((id) => bookingById(id));
+    const dbFile = ctx.config.dbPath;
+    let backup = null;
+    if (dbFile !== ':memory:') {
+      backup = `${dbFile.replace(/[^/\\]*$/, '')}backup-before-reset-${ctx.now()}.db`;
+      db.exec(`VACUUM INTO '${backup.replace(/'/g, "''")}'`);
+    }
+    const ph = found.length ? found.map(() => '?').join(',') : 'NULL';
+    const del = tx(() => {
+      const n = (sql) => Number(q(sql).run(...found).changes);
+      const out = {};
+      out.sessions = n(`DELETE FROM payment_sessions WHERE booking_id NOT IN (${ph})`);
+      out.messages = q(`DELETE FROM outbox WHERE booking_id IS NULL OR booking_id NOT IN (${ph})`).run(...found).changes;
+      out.audit = n(`DELETE FROM audit WHERE booking_id IS NOT NULL AND booking_id NOT IN (${ph})`);
+      out.invoices = n(`DELETE FROM invoices WHERE booking_id NOT IN (${ph})`);
+      out.bookings = n(`DELETE FROM bookings WHERE id NOT IN (${ph})`);
+      return out;
+    });
+    audit(actor, 'system.reset', null, `kept ${found.length} booking(s), deleted ${del.bookings}`);
+    return { ...del, kept: found.length, backup };
+  }
+
   function listBookings({ status, search, limit = 200 } = {}) {
     expireDue();
     const where = [];
@@ -741,7 +772,7 @@ export function createService(ctx) {
   return {
     breakdown, generateSlots, expireDue, listAvailableSlots, createBooking, handlePayment, syncPayment, bookingByToken, lookup, manageView,
     invoiceToken, invoiceFull, reschedule, requestRefund, approveRefund, rejectRefund, adminUpdateBooking, cancelPending, markPaidManually,
-    adminCreateBooking, setSlotBlocked, adminCalendar, listBookings, dashboard, upcomingWithin, runReminders, updateSettings, upsertService,
+    adminCreateBooking, resetPreview, resetData, setSlotBlocked, adminCalendar, listBookings, dashboard, upcomingWithin, runReminders, updateSettings, upsertService,
     feedEvents, bookingById, publicAdminBooking, audit, startPayment, sendPaymentLink, payLinkUrl, whatsappLink,
   };
 }

@@ -369,6 +369,15 @@ export function registerRoutes(app, ctx) {
     res.json({ ok: true });
   });
 
+  // ======================== admin: reset demo data ========================
+  app.get('/api/admin/reset/preview', admin, (req, res) => res.json({ bookings: svc.resetPreview() }));
+  app.post('/api/admin/reset', admin, async (req, res) => {
+    const b = await req.json();
+    if (b.confirm !== 'RESET') throw new HttpError(400, 'Type RESET to confirm.');
+    if (!Array.isArray(b.keep)) throw new HttpError(400, 'Choose the bookings to keep.');
+    res.json(svc.resetData(b.keep, req.admin.email));
+  });
+
   // ======================== admin: slots / services / settings / invoices ========================
   app.post('/api/admin/slots/generate', admin, (req, res) => res.json({ created: svc.generateSlots() }));
   app.post('/api/admin/slots/:id/block', admin, async (req, res) => {

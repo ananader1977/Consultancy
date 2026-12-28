@@ -1,4 +1,5 @@
 import { financeView } from '/js/finance.js';
+import { resetCard } from '/js/reset.js';
 import { api, h, $, clear, toast, badge, fmtRange, fmtStamp, fmtTime, dow, dayLabel, dateKey, money, DAY, HOUR } from '/js/common.js';
 
 const app = $('#app'), dlg = $('#dlg'), nav = $('#nav');
@@ -150,6 +151,7 @@ const VIEWS = {
         h('dt', {}, 'Email (SMTP)'), h('dd', {}, r.smtpConfigured ? 'Configured' : 'Not configured – emails are only logged', ' ', h('button', { class: 'btn alt sm', onclick: () => run(async () => { const t = await A('POST', '/test-email', {}); toast(t.status === 'sent' ? `Test email sent to ${t.to}` : `Not sent to ${t.to}: ${t.error}`, 6000); }) }, 'Send test email')),
         h('dt', {}, 'WhatsApp'), h('dd', {}, r.whatsappConfigured ? 'Automatic (Business API)' : 'Manual – use the WhatsApp buttons in each booking'),
         h('dt', {}, 'Calendar feed'), h('dd', {}, h('input', { readonly: true, value: r.feedUrl, onfocus: (e) => e.target.select() }), h('div', { class: 'small muted' }, 'Subscribe to this URL in Zoho Calendar, Outlook or Google Calendar (confirmed bookings, with 2h reminder).')))));
+    el.append(resetCard());
   },
 
   async admins(el) {
