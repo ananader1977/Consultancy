@@ -28,6 +28,12 @@ services:
         sync: false
       - key: ZIINA_TEST        # "true" = Ziina test mode (no real charges); remove or "false" when going live
         sync: false
+      - key: NGENIUS_API_KEY   # Network International: N-Genius portal > Settings > Integrations > Merchant Service accounts (service account API key)
+        sync: false
+      - key: NGENIUS_OUTLET_ID # N-Genius outlet reference (Outlet ID in the go-live email)
+        sync: false
+      - key: NGENIUS_SANDBOX   # "true" = N-Genius test environment (needs sandbox credentials); leave unset for LIVE
+        sync: false
       - key: SMTP_HOST        # email server of info@lamaalsafadi.ae (e.g. smtppro.zoho.com / smtp.office365.com / smtp.gmail.com)
         sync: false
       - key: SMTP_PORT

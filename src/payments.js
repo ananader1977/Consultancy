@@ -8,6 +8,7 @@ const STRIPE_API = 'https://api.stripe.com/v1';
 
 export function createPayments(ctx) {
   const { db, config } = ctx;
+  if (config.paymentProvider === 'ngenius') return ngeniusProvider(ctx);
   if (config.paymentProvider === 'ziina') return ziinaProvider(ctx);
   return config.paymentProvider === 'stripe' ? stripeProvider(ctx) : mockProvider(ctx);
 }
@@ -172,6 +173,101 @@ function ziinaProvider(ctx) {
     /** Registers (or updates) this site's webhook URL with Ziina. */
     async registerWebhook() {
       return call('POST', '/webhook', { url: `${config.baseUrl}/api/webhooks/ziina`, secret: z.webhookSecret });
+    },
+  };
+}
+
+// Network International N-Genius (UAE): hosted payment page ("HPP"). Card details are typed on N-Genius's page only.
+// Docs: https://docs.ngenius-payments.com  (Hosted Payment Page: access token -> create order -> redirect -> retrieve order)
+const NGENIUS_PAID = ['PURCHASED', 'CAPTURED']; // payment states that mean the money is taken
+
+function ngeniusProvider(ctx) {
+  const { db, config } = ctx;
+  const n = config.ngenius;
+  const base = n.baseUrl;
+  const PAY = 'application/vnd.ni-payment.v2+json';
+  let tok = null; // { value, exp } - tokens last 5 minutes
+
+  async function accessToken(force = false) {
+    if (!force && tok && tok.exp > ctx.now() + 30 * 1000) return tok.value;
+    // the docs show two body shapes for this call; try the Hosted Payment Page one first
+    let last;
+    for (const body of [{ realmName: n.realm }, { grant_type: 'client_credentials', realm: n.realm }]) {
+      const res = await fetch(`${base}/identity/auth/access-token`, {
+        method: 'POST',
+        headers: { Authorization: `Basic ${n.apiKey}`, 'Content-Type': 'application/vnd.ni-identity.v1+json', Accept: 'application/vnd.ni-identity.v1+json' },
+        body: JSON.stringify(body), signal: AbortSignal.timeout(15000),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.access_token) { tok = { value: data.access_token, exp: ctx.now() + (Number(data.expires_in) || 300) * 1000 }; return tok.value; }
+      last = `${res.status}${data?.errors?.[0]?.message ? ` ${data.errors[0].message}` : ''}`;
+    }
+    throw new Error(`N-Genius sign-in failed (${last}). Check NGENIUS_API_KEY and NGENIUS_REALM.`);
+  }
+
+  async function call(method, urlOrPath, body, retry = true) {
+    const url = urlOrPath.startsWith('http') ? urlOrPath : `${base}${urlOrPath}`;
+    if (!url.startsWith(`${base}/`)) throw new Error('N-Genius: refusing to send credentials to an unexpected address');
+    const res = await fetch(url, {
+      method,
+      headers: { Authorization: `Bearer ${await accessToken()}`, ...(body ? { 'Content-Type': PAY, Accept: PAY } : {}) },
+      body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(20000),
+    });
+    if (res.status === 401 && retry) { tok = null; return call(method, urlOrPath, body, false); }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(`N-Genius ${method} ${url.replace(base, '')} failed: ${data?.errors?.[0]?.message || data?.message || res.status}`);
+    return data;
+  }
+
+  const orderPath = (ref) => `/transactions/outlets/${encodeURIComponent(n.outletId)}/orders/${encodeURIComponent(ref)}`;
+  // paid payment of an order (a customer may fail once and then succeed, so look at all attempts)
+  const paidPayment = (order) => (order?._embedded?.payment || []).find((p) => NGENIUS_PAID.includes(p.state));
+  // N-Genius adds its own ?ref= to the return address, so ours is path-only (see /pay-return in routes.js)
+  const returnUrl = (b, suffix = '') => `${config.baseUrl}/pay-return/${encodeURIComponent(b.reference)}/${b.manage_token}${suffix}`;
+
+  return {
+    name: 'ngenius',
+    async createCheckout(booking) {
+      const now = ctx.now();
+      const order = await call('POST', `/transactions/outlets/${encodeURIComponent(n.outletId)}/orders`, {
+        action: 'SALE',
+        amount: { currencyCode: 'AED', value: Math.round(booking.total * 100) },
+        merchantOrderReference: booking.reference,
+        emailAddress: booking.email || ctx.settings().contact_email || ctx.settings().owner_email || 'noreply@lamaalsafadi.ae',
+        merchantAttributes: { redirectUrl: returnUrl(booking), cancelUrl: returnUrl(booking, '/cancel'), skipConfirmationPage: true },
+      });
+      const url = order?._links?.payment?.href;
+      if (!order?.reference || !/^https:\/\//.test(url || '')) throw new Error('N-Genius did not return a payment page');
+      db.prepare('INSERT OR REPLACE INTO payment_sessions(id,booking_id,provider,status,amount,created_at) VALUES(?,?,?,?,?,?)').run(order.reference, booking.id, 'ngenius', 'open', booking.total, now);
+      return { id: order.reference, url };
+    },
+    /** The order is always re-read from N-Genius; nothing the browser sends is trusted. */
+    async retrieve(orderRef) {
+      const sess = db.prepare('SELECT amount FROM payment_sessions WHERE id=?').get(String(orderRef));
+      if (!sess) return { paid: false, expired: true };
+      const order = await call('GET', orderPath(orderRef));
+      const p = paidPayment(order);
+      const states = (order?._embedded?.payment || []).map((x) => x.state);
+      if (!p) return { paid: false, paymentRef: orderRef, status: states.join(',') };
+      const expected = Math.round(sess.amount * 100);
+      if (order.amount?.currencyCode !== 'AED' || Number(order.amount?.value) !== expected) {
+        console.error(`[ngenius] amount mismatch on order ${orderRef}: got ${order.amount?.value} ${order.amount?.currencyCode}, expected ${expected} AED`);
+        return { paid: false, paymentRef: orderRef, status: 'AMOUNT_MISMATCH' };
+      }
+      return { paid: true, paymentRef: orderRef, status: p.state, amount: expected };
+    },
+    async expireSession(orderRef) {
+      // N-Genius has no cancel for hosted-page orders; a late payment is picked up and handled safely by retrieve().
+      db.prepare("UPDATE payment_sessions SET status='expired' WHERE id=? AND status='open'").run(String(orderRef));
+    },
+    async refund(booking) {
+      const order = await call('GET', orderPath(booking.payment_ref));
+      const p = paidPayment(order);
+      const href = p?._links?.['cnp:refund']?.href;
+      if (!href) throw new Error(`order ${booking.payment_ref} has no refundable payment (state: ${(order?._embedded?.payment || []).map((x) => x.state).join(',') || 'unknown'})`);
+      const r = await call('POST', href, { amount: { currencyCode: 'AED', value: Math.round(booking.total * 100) } });
+      const rf = [].concat(r?._embedded?.['cnp:refund'] || [])[0];
+      return { id: rf?._id || rf?.reference || `ngenius-refund-${booking.payment_ref}` };
     },
   };
 }

@@ -46,6 +46,17 @@ This app needs a Node server and a database, so GitHub Pages cannot host it. Use
 Render → New → Blueprint → select this repo → fill `BASE_URL`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`. Deploys automatically on every push.
 
 
+## Live card payments with Network International (N-Genius)
+
+1. In the N-Genius portal (Settings > Integrations > Merchant Service accounts) copy the **API key**; the **Outlet ID** is in your go-live email.
+2. On Render set: `PAYMENT_PROVIDER=ngenius`, `NGENIUS_API_KEY=<key>`, `NGENIUS_OUTLET_ID=<outlet id>`; remove `ALLOW_MOCK_PAYMENTS`.
+   (`NGENIUS_SANDBOX=true` only if Network gave you separate sandbox credentials.)
+3. Redeploy. Clients pay on N-Genius's hosted page; the booking is confirmed when the site re-reads the order from N-Genius
+   (when the client returns, and again when the 10-minute hold ends, so a payment is never lost). The amount and currency
+   are checked, refunds use the N-Genius refund API, and card details never reach this app.
+4. Before going public Network requires pilot transactions with a VISA and a Mastercard: use Admin > New booking > send payment link,
+   pay with your own cards, send Network the booking references / N-Genius order numbers (Admin > export), then refund them from Cancellations.
+
 ## Live card payments with Ziina
 
 1. In the Ziina business app/dashboard create an **API key** with access to payment intents, refunds and webhooks.

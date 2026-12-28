@@ -13,13 +13,21 @@ export function loadConfig(env = process.env) {
     adminEmail: env.ADMIN_EMAIL || '',
     adminPassword: env.ADMIN_PASSWORD || '',
     // 'ziina' or 'stripe' for real card payments, 'mock' for a built-in demo checkout (never use mock in production)
-    paymentProvider: (env.PAYMENT_PROVIDER || 'mock').trim().toLowerCase() || 'mock',
+    paymentProvider: ({ network: 'ngenius', 'n-genius': 'ngenius' })[(env.PAYMENT_PROVIDER || '').trim().toLowerCase()] || (env.PAYMENT_PROVIDER || 'mock').trim().toLowerCase() || 'mock',
     allowMockInProduction: /^(true|yes|1)$/i.test(String(env.ALLOW_MOCK_PAYMENTS || '').trim()),
     ziina: {
       apiKey: (env.ZIINA_API_KEY || '').trim(),
       webhookSecret: (env.ZIINA_WEBHOOK_SECRET || '').trim(),
       test: env.ZIINA_TEST === 'true', // test payments: nothing is charged
       baseUrl: env.ZIINA_API_BASE || 'https://api-v2.ziina.com/api',
+    },
+    // Network International N-Genius (hosted payment page). Live by default; NGENIUS_SANDBOX=true for the test environment.
+    ngenius: {
+      apiKey: (env.NGENIUS_API_KEY || '').replace(/\s+/g, ''), // the "service account" API key from the N-Genius portal
+      outletId: (env.NGENIUS_OUTLET_ID || '').trim(),
+      sandbox: env.NGENIUS_SANDBOX === 'true',
+      realm: (env.NGENIUS_REALM || '').trim() || (env.NGENIUS_SANDBOX === 'true' ? 'ni' : 'networkinternational'),
+      baseUrl: (env.NGENIUS_API_BASE || (env.NGENIUS_SANDBOX === 'true' ? 'https://api-gateway.sandbox.ngenius-payments.com' : 'https://api-gateway.ngenius-payments.com')).replace(/\/+$/, ''),
     },
     stripe: {
       secretKey: env.STRIPE_SECRET_KEY || '',
@@ -53,14 +61,16 @@ export function loadConfig(env = process.env) {
 
 export function validateConfig(cfg) {
   const problems = [];
-  if (!['mock', 'stripe', 'ziina'].includes(cfg.paymentProvider)) {
-    problems.push(`PAYMENT_PROVIDER must be "ziina", "stripe" or "mock" (got "${cfg.paymentProvider}")`);
+  if (!['mock', 'stripe', 'ziina', 'ngenius'].includes(cfg.paymentProvider)) {
+    problems.push(`PAYMENT_PROVIDER must be "ngenius", "ziina", "stripe" or "mock" (got "${cfg.paymentProvider}")`);
   }
   if (cfg.paymentProvider === 'stripe' && !cfg.stripe.secretKey) problems.push('STRIPE_SECRET_KEY is required when PAYMENT_PROVIDER=stripe');
   if (cfg.paymentProvider === 'ziina' && !cfg.ziina.apiKey) problems.push('ZIINA_API_KEY is required when PAYMENT_PROVIDER=ziina');
   if (cfg.paymentProvider === 'ziina' && !cfg.ziina.webhookSecret) problems.push('ZIINA_WEBHOOK_SECRET is required when PAYMENT_PROVIDER=ziina (any long random text)');
+  if (cfg.paymentProvider === 'ngenius' && !cfg.ngenius.apiKey) problems.push('NGENIUS_API_KEY is required when PAYMENT_PROVIDER=ngenius (N-Genius portal > Settings > Integrations > Merchant Service accounts)');
+  if (cfg.paymentProvider === 'ngenius' && !cfg.ngenius.outletId) problems.push('NGENIUS_OUTLET_ID is required when PAYMENT_PROVIDER=ngenius');
   if (cfg.paymentProvider === 'mock' && cfg.nodeEnv === 'production' && !cfg.allowMockInProduction) {
-    problems.push('PAYMENT_PROVIDER=mock is for demos only and would accept bookings without real payment. Set PAYMENT_PROVIDER=ziina for real payments, or ALLOW_MOCK_PAYMENTS=true to keep demo mode.');
+    problems.push('PAYMENT_PROVIDER=mock is for demos only and would accept bookings without real payment. Set PAYMENT_PROVIDER=ngenius for real payments, or ALLOW_MOCK_PAYMENTS=true to keep demo mode.');
   }
   return problems;
 }

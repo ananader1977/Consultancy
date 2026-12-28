@@ -20,7 +20,8 @@ if (ctx.bootstrapAdmin) {
   console.log(a.generated ? `  password: ${a.password}   (generated - shown once, change it after signing in)` : '  password: (from ADMIN_PASSWORD)');
   console.log('=======================================\n');
 }
-if (config.paymentProvider === 'mock') console.warn('[warn] PAYMENT_PROVIDER=mock: payments are simulated. Use PAYMENT_PROVIDER=ziina for real card payments.');
+if (config.paymentProvider === 'mock') console.warn('[warn] PAYMENT_PROVIDER=mock: payments are simulated. Use PAYMENT_PROVIDER=ngenius for real card payments.');
+if (config.paymentProvider === 'ngenius') console.warn(`[info] Card payments: Network International N-Genius (${config.ngenius.sandbox ? 'SANDBOX - test environment' : 'LIVE'}).`);
 if (config.paymentProvider === 'ziina' && config.ziina.test) console.warn('[warn] ZIINA_TEST=true: Ziina test mode, cards are not charged.');
 if (!config.smtp.host) console.warn('[warn] SMTP not configured: emails are only logged to the outbox (see Admin > Messages).');
 

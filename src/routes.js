@@ -149,6 +149,11 @@ export function registerRoutes(app, ctx) {
     res.json({ received: true });
   });
 
+  // N-Genius sends the customer back here (it appends its own ?ref=..., which we ignore); the status page then re-reads the order
+  const back = (req, res, extra = '') => res.redirect(`/status.html?ref=${encodeURIComponent(req.params.ref)}&t=${encodeURIComponent(req.params.token)}${extra}`);
+  app.get('/pay-return/:ref/:token', (req, res) => back(req, res));
+  app.get('/pay-return/:ref/:token/cancel', (req, res) => back(req, res, '&cancelled=1'));
+
   // demo checkout (PAYMENT_PROVIDER=mock only)
   app.get('/api/pay/mock/:sid', (req, res) => {
     if (ctx.payments.name !== 'mock') throw new HttpError(404, 'Not found');
@@ -287,7 +292,7 @@ export function registerRoutes(app, ctx) {
   app.get('/api/admin/settings', admin, (req, res) => {
     const s = ctx.settings();
     const { _secret, feed_key, ...rest } = s;
-    res.json({ settings: rest, feedUrl: `${config.baseUrl}/calendar.ics?key=${feed_key}`, provider: ctx.payments.name, ziinaTest: ctx.payments.name === 'ziina' && config.ziina.test, smtpConfigured: !!config.smtp.host, whatsappConfigured: !!(config.whatsapp.token && config.whatsapp.phoneNumberId), baseUrl: config.baseUrl });
+    res.json({ settings: rest, feedUrl: `${config.baseUrl}/calendar.ics?key=${feed_key}`, provider: ctx.payments.name, ziinaTest: ctx.payments.name === 'ziina' && config.ziina.test, ngeniusSandbox: ctx.payments.name === 'ngenius' && config.ngenius.sandbox, smtpConfigured: !!config.smtp.host, whatsappConfigured: !!(config.whatsapp.token && config.whatsapp.phoneNumberId), baseUrl: config.baseUrl });
   });
   app.put('/api/admin/settings', admin, async (req, res) => {
     const s = svc.updateSettings(await req.json(), req.admin.email);
