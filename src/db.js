@@ -138,6 +138,30 @@ CREATE TABLE IF NOT EXISTS admins (
   sv INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS expenses (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  date_ts INTEGER NOT NULL,
+  category TEXT NOT NULL,
+  supplier TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  net REAL NOT NULL,
+  vat REAL NOT NULL DEFAULT 0,
+  method TEXT NOT NULL CHECK (method IN ('bank','cash')),
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_expenses_date ON expenses(date_ts);
+
+-- owner money in/out and VAT paid to the tax authority (not income or expense)
+CREATE TABLE IF NOT EXISTS equity_moves (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  date_ts INTEGER NOT NULL,
+  kind TEXT NOT NULL CHECK (kind IN ('capital','drawing','vat_payment')),
+  amount REAL NOT NULL,
+  method TEXT NOT NULL CHECK (method IN ('bank','cash')),
+  note TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS payment_sessions (
   id TEXT PRIMARY KEY,
   booking_id INTEGER NOT NULL,

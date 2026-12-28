@@ -85,3 +85,12 @@ dialog{border:0;border-radius:14px;padding:0;max-width:min(560px,94vw);width:100
 .site-foot ul.legal{margin-top:4px;font-size:.8rem}
 .site-foot .name{margin:4px 0 0;text-align:center;font-size:.75rem;color:var(--muted)}
 @media print{.site-foot{display:none}}
+table.fin td{padding:7px 10px}table.fin .num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;width:1%}
+table.fin .head td{background:#f4f1fa;font-weight:700;color:var(--brand)}table.fin .total td{font-weight:700;border-top:2px solid var(--line)}table.fin .grand td{background:#f4f1fa;font-size:1.05rem}
+.tabs.sub button{font-size:.9rem}.kpi .fin-n{font-size:1.35rem}.kpi.pos b{color:var(--ok)}.kpi.neg b{color:var(--bad)}
+.chart{display:flex;gap:6px;align-items:flex-end;overflow-x:auto;padding:8px 0}.chart .col{flex:1 0 44px;display:flex;flex-direction:column;align-items:center;gap:2px}
+.chart .bars{display:flex;gap:3px;align-items:flex-end;height:140px;width:100%;justify-content:center}.chart .bars i{display:block;width:40%;max-width:18px;border-radius:3px 3px 0 0}
+.chart small{font-size:.7rem;color:var(--muted)}.chart .negt{color:var(--bad)}.chart .post{color:var(--ok)}
+i.rev,.dot.rev{background:var(--brand)}i.exp,.dot.exp{background:#e0a030}.dot{display:inline-block;width:10px;height:10px;border-radius:2px}
+@media print{.noprint{display:none!important}}
+.btn.gap{margin:2px}

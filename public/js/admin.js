@@ -1,8 +1,9 @@
+import { financeView } from '/js/finance.js';
 import { api, h, $, clear, toast, badge, fmtRange, fmtStamp, fmtTime, dow, dayLabel, dateKey, money, DAY, HOUR } from '/js/common.js';
 
 const app = $('#app'), dlg = $('#dlg'), nav = $('#nav');
 const S = { me: null, tab: 'dashboard', weekStart: null, cfg: null };
-const TABS = [['dashboard', 'Dashboard'], ['calendar', 'Calendar'], ['bookings', 'Bookings'], ['refunds', 'Cancellations'], ['invoices', 'Invoices'], ['services', 'Prices'], ['settings', 'Settings'], ['admins', 'Admins'], ['messages', 'Messages']];
+const TABS = [['dashboard', 'Dashboard'], ['calendar', 'Calendar'], ['bookings', 'Bookings'], ['refunds', 'Cancellations'], ['invoices', 'Invoices'], ['finance', 'Finance'], ['services', 'Prices'], ['settings', 'Settings'], ['admins', 'Admins'], ['messages', 'Messages']];
 const shown = new Set();
 let pollTimer;
 
@@ -111,6 +112,8 @@ const VIEWS = {
         h('td', {}, h('a', { href: `/api/admin/invoices/${i.id}/pdf`, target: '_blank', rel: 'noopener' }, 'PDF'), i.credit_note_number ? [' · ', h('a', { href: `/api/admin/invoices/${i.id}/credit-note.pdf`, target: '_blank', rel: 'noopener' }, 'Credit note')] : null))))),
       !r.invoices.length ? h('p', { class: 'muted' }, 'Invoices appear here once customers have paid.') : null));
   },
+
+  finance: (el) => financeView(el, S.cfg.today),
 
   async services(el) {
     const r = await A('GET', '/services');

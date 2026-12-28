@@ -7,7 +7,9 @@ import { buildIcs } from './ics.js';
 import { POLICY_DOCS } from './policies.js';
 import { parseDateKey, dubaiMidnight, DAY, fmtRange, fmtStamp, money } from './time.js';
 import { isEmail, clampStr } from './util.js';
+import { buildReports, EXPENSE_CATEGORIES, MOVE_KINDS } from './finance.js';
 
+const r2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
 const DUMMY_HASH = hashPassword('dummy-password-for-timing');
 
 export function registerRoutes(app, ctx) {
@@ -282,6 +284,90 @@ export function registerRoutes(app, ctx) {
     res.json({ booking: svc.publicAdminBooking(await svc.markPaidManually(idParam(req), req.admin.email, { method: body.method, reference: body.reference })) });
   });
   app.post('/api/admin/bookings/:id/cancel', admin, (req, res) => res.json({ booking: svc.publicAdminBooking(svc.cancelPending(idParam(req), req.admin.email)) }));
+
+  // ======================== admin: finance (P&L, cash flow, balance sheet) ========================
+  const finRange = (req) => {
+    const from = parseDateKey(req.query.from), last = parseDateKey(req.query.to);
+    if (from === null || last === null || last < from) throw new HttpError(400, 'Dates must be YYYY-MM-DD, and "to" cannot be before "from".');
+    return [from, last + DAY]; // "to" is inclusive for the user, exclusive inside
+  };
+  const money2 = (v, what, { allowZero = false } = {}) => {
+    const n = Math.round(Number(v) * 100) / 100;
+    if (!Number.isFinite(n) || n < 0 || (!allowZero && n === 0) || n > 100_000_000) throw new HttpError(400, `${what} must be a valid amount.`);
+    return n;
+  };
+  const dateField = (v) => {
+    const ts = parseDateKey(v);
+    if (ts === null) throw new HttpError(400, 'Please enter a valid date.');
+    return ts;
+  };
+  const methodField = (v) => {
+    if (v !== 'bank' && v !== 'cash') throw new HttpError(400, 'Paid from must be bank or cash.');
+    return v;
+  };
+  app.get('/api/admin/reports', admin, (req, res) => {
+    const [from, to] = finRange(req);
+    res.json({ from: req.query.from, to: req.query.to, ...buildReports(ctx.db, from, to) });
+  });
+  app.get('/api/admin/reports.xlsx', admin, (req, res) => {
+    const [from, to] = finRange(req);
+    const { pl, cf, bs } = buildReports(ctx.db, from, to);
+    const cols = [{ header: 'Item', key: 'item', type: 'text', width: 44 }, { header: 'Amount (AED)', key: 'amount', type: 'money', width: 18 }];
+    const sheets = [
+      { name: 'Profit & Loss', columns: cols, rows: [
+        { item: 'Revenue - Online sessions', amount: pl.online }, { item: 'Revenue - Office sessions', amount: pl.offline }, { item: 'Less: credit notes (refunds)', amount: -pl.creditNotes },
+        { item: 'NET REVENUE', amount: pl.netRevenue }, ...pl.expenses.map((e) => ({ item: `Expense - ${e.category}`, amount: -e.amount })),
+        { item: 'TOTAL EXPENSES', amount: -pl.totalExpenses }, { item: 'NET PROFIT', amount: pl.netProfit }] },
+      { name: 'Cash flow', columns: cols, rows: [
+        { item: 'Opening cash', amount: cf.opening }, { item: 'Received from clients - bank/card', amount: cf.receipts.bank }, { item: 'Received from clients - cash', amount: cf.receipts.cash },
+        { item: 'Refunds paid', amount: cf.refunds }, { item: 'Expenses paid', amount: cf.expensesPaid }, { item: 'VAT paid to FTA', amount: cf.vatPaid },
+        { item: 'NET CASH FROM OPERATIONS', amount: cf.operating }, { item: 'Owner capital introduced', amount: cf.capital }, { item: 'Owner drawings', amount: cf.drawings },
+        { item: 'NET CASH FROM FINANCING', amount: cf.financing }, { item: 'NET CHANGE IN CASH', amount: cf.net }, { item: 'CLOSING CASH', amount: cf.closing }] },
+      { name: 'Balance sheet', columns: cols, rows: [
+        { item: `As at ${req.query.to}`, amount: 0 }, { item: 'Cash on hand', amount: bs.cash }, { item: 'Bank', amount: bs.bank }, { item: 'VAT recoverable', amount: bs.vatReceivable }, { item: 'TOTAL ASSETS', amount: bs.assets },
+        { item: 'VAT payable', amount: bs.vatPayable }, { item: 'TOTAL LIABILITIES', amount: bs.liabilities }, { item: 'Owner capital', amount: bs.capital }, { item: 'Owner drawings', amount: -bs.drawings },
+        { item: 'Retained earnings', amount: bs.retained }, { item: 'TOTAL EQUITY', amount: bs.equity }, { item: 'TOTAL LIABILITIES + EQUITY', amount: r2(bs.liabilities + bs.equity) }] },
+    ];
+    res.send(buildXlsx(sheets), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 200, { 'Content-Disposition': `attachment; filename="financial-reports-${req.query.from}_to_${req.query.to}.xlsx"` });
+  });
+  app.get('/api/admin/finance/entries', admin, (req, res) => {
+    const [from, to] = finRange(req);
+    res.json({
+      categories: EXPENSE_CATEGORIES,
+      expenses: ctx.db.prepare('SELECT * FROM expenses WHERE date_ts>=? AND date_ts<? ORDER BY date_ts DESC, id DESC').all(from, to),
+      moves: ctx.db.prepare('SELECT * FROM equity_moves WHERE date_ts>=? AND date_ts<? ORDER BY date_ts DESC, id DESC').all(from, to),
+    });
+  });
+  app.post('/api/admin/expenses', admin, async (req, res) => {
+    const b = await req.json();
+    if (!EXPENSE_CATEGORIES.includes(b.category)) throw new HttpError(400, 'Please choose a category.');
+    const net = money2(b.net, 'Amount before VAT'), vat = money2(b.vat ?? 0, 'VAT', { allowZero: true });
+    const r = ctx.db.prepare('INSERT INTO expenses(date_ts,category,supplier,note,net,vat,method,created_at) VALUES(?,?,?,?,?,?,?,?)')
+      .run(dateField(b.date), b.category, clampStr(b.supplier, 100), clampStr(b.note, 300), net, vat, methodField(b.method), ctx.now());
+    svc.audit(req.admin.email, 'expense.added', null, `${b.category} ${net}+${vat}`);
+    res.json({ id: Number(r.lastInsertRowid) }, 201);
+  });
+  app.delete('/api/admin/expenses/:id', admin, (req, res) => {
+    const id = idParam(req);
+    if (!ctx.db.prepare('DELETE FROM expenses WHERE id=?').run(id).changes) throw new HttpError(404, 'Expense not found');
+    svc.audit(req.admin.email, 'expense.deleted', null, String(id));
+    res.json({ ok: true });
+  });
+  app.post('/api/admin/equity', admin, async (req, res) => {
+    const b = await req.json();
+    if (!MOVE_KINDS.includes(b.kind)) throw new HttpError(400, 'Please choose a type.');
+    const amount = money2(b.amount, 'Amount');
+    const r = ctx.db.prepare('INSERT INTO equity_moves(date_ts,kind,amount,method,note,created_at) VALUES(?,?,?,?,?,?)')
+      .run(dateField(b.date), b.kind, amount, methodField(b.method), clampStr(b.note, 300), ctx.now());
+    svc.audit(req.admin.email, 'equity.added', null, `${b.kind} ${amount}`);
+    res.json({ id: Number(r.lastInsertRowid) }, 201);
+  });
+  app.delete('/api/admin/equity/:id', admin, (req, res) => {
+    const id = idParam(req);
+    if (!ctx.db.prepare('DELETE FROM equity_moves WHERE id=?').run(id).changes) throw new HttpError(404, 'Entry not found');
+    svc.audit(req.admin.email, 'equity.deleted', null, String(id));
+    res.json({ ok: true });
+  });
 
   // ======================== admin: slots / services / settings / invoices ========================
   app.post('/api/admin/slots/generate', admin, (req, res) => res.json({ created: svc.generateSlots() }));
