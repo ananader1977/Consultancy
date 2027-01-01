@@ -176,7 +176,7 @@ function bookingTable(list, withRefundActions) {
       h('td', {}, h('button', { class: 'btn alt sm', onclick: () => detail(b.id) }, 'Open'),
         withRefundActions ? [' ', h('button', { class: 'btn ok sm', onclick: () => approve(b) }, 'Approve'), ' ', h('button', { class: 'btn danger sm', onclick: () => reject(b) }, 'Reject')] : null)))));
 }
-async function approve(b) { if (confirm(`Refund AED ${Number(b.total).toFixed(2)} to ${b.customer_name} and cancel the booking?`) && await run(() => A('POST', `/bookings/${b.id}/refund/approve`, {}), 'Refund approved')) { dlg.close(); refresh(); } }
+async function approve(b) { if (confirm(`Are you sure you want to cancel?\n\nThis cancels ${b.reference} and refunds AED ${Number(b.total).toFixed(2)} to ${b.customer_name}.`) && await run(() => A('POST', `/bookings/${b.id}/refund/approve`, {}), 'Refund approved')) { dlg.close(); refresh(); } }
 async function reject(b) { if (await run(() => A('POST', `/bookings/${b.id}/refund/reject`, {}), 'Refund rejected')) { dlg.close(); refresh(); } }
 
 const deliveryText = (d) => !d ? '' : d.status === 'sent' ? `Email sent to ${d.email}.` : d.status === 'none' ? 'No email on this booking (WhatsApp only).' : `EMAIL NOT SENT to ${d.email}: ${d.error || d.status}`;
@@ -208,7 +208,7 @@ async function detail(id) {
     if (r) refresh();
   } }, b.status === 'pending' ? 'Send link by WhatsApp' : 'WhatsApp client'));
   if (b.status === 'pending') btns.push(h('button', { class: 'btn', onclick: async () => { const r = await run(async () => { await save(); return A('POST', `/bookings/${id}/payment-link`, {}); }); if (r) { toast(`Payment link ready (valid until ${fmtStamp(r.booking.lock_expires)}, copied). ${deliveryText(r.delivery)}`, 12000); try { await navigator.clipboard.writeText(r.payUrl); } catch { /* clipboard blocked */ } refresh(); } } }, 'Send payment link'));
-  if (b.status === 'pending') btns.push(h('button', { class: 'btn ok', onclick: () => markPaidDialog(b) }, 'Mark paid'), h('button', { class: 'btn danger', onclick: async () => { if (await run(() => A('POST', `/bookings/${id}/cancel`, {}), 'Cancelled')) { dlg.close(); refresh(); } } }, 'Cancel'));
+  if (b.status === 'pending') btns.push(h('button', { class: 'btn ok', onclick: () => markPaidDialog(b) }, 'Mark paid'), h('button', { class: 'btn danger', onclick: async () => { if (confirm('Are you sure you want to cancel?') && await run(() => A('POST', `/bookings/${id}/cancel`, {}), 'Cancelled')) { dlg.close(); refresh(); } } }, 'Cancel'));
   if (b.status === 'refund_requested') btns.push(h('button', { class: 'btn ok', onclick: () => approve(b) }, 'Approve cancellation'), h('button', { class: 'btn danger', onclick: () => reject(b) }, 'Reject'));
   if (b.status === 'confirmed') btns.push(h('button', { class: 'btn danger', onclick: () => approve(b) }, 'Cancel & return payment'));
   modal(h('h2', {}, b.reference, ' ', badge(b.status), ' ', badge(b.payment_status)),
