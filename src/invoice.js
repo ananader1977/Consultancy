@@ -59,7 +59,7 @@ export function renderInvoicePdf(inv, { creditNote = false, contact = null } = {
     ...(creditNote ? [['Original invoice', `${inv.number} (${fmtDate(inv.issued_at)})`]] : []),
     ['Booking reference', inv.reference || '-'],
     ['Appointment', inv.appointment_text || '-'],
-    ['Payment', inv.payment_ref ? `Card - ${inv.payment_ref}` : 'Card'],
+    ['Payment', /^MANUAL-free/.test(inv.payment_ref || '') ? 'No charge (100% discount)' : inv.payment_ref ? `Card - ${inv.payment_ref}` : 'Card'],
   ];
   pdf.rect(L, y, R - L, meta.length * 17 + 12, { fill: '#f3f4f6' });
   meta.forEach(([k, v], i) => {
@@ -104,8 +104,9 @@ export function renderInvoicePdf(inv, { creditNote = false, contact = null } = {
 
   if (noVat) { pdf.text('VAT is not applicable.', R - 8, y - 6, { size: 9, align: 'right', fill: MUTED }); y += 12; }
   y += 24;
+  const free = /^MANUAL-free/.test(inv.payment_ref || '');
   const via = /^MANUAL-bank_transfer/.test(inv.payment_ref || '') ? 'bank transfer' : /^MANUAL-cash/.test(inv.payment_ref || '') ? 'cash' : 'card';
-  pdf.text(creditNote ? `This ${tax.toLowerCase()}credit note reverses the invoice above as the payment was returned${via === 'card' ? ' to the original card' : ''}.` : `Paid in full ${via === 'cash' ? 'in cash' : `by ${via}`}. Thank you.`, L, y, { size: 10, fill: INK });
+  pdf.text(creditNote ? `This ${tax.toLowerCase()}credit note reverses the invoice above as the payment was returned${via === 'card' ? ' to the original card' : ''}.` : free ? 'Confirmed free of charge (100% discount). Thank you.' : `Paid in full ${via === 'cash' ? 'in cash' : `by ${via}`}. Thank you.`, L, y, { size: 10, fill: INK });
   pdf.line(L, 780, R, 780, { stroke: LINE });
   pdf.text(inv.supplier_name, PAGE_W / 2, 795, { size: 8, bold: true, align: 'center', fill: MUTED });
   const contactFoot = contact ? [contact.contact_phone, contact.contact_email, contact.facebook && `instagram.com/${contact.facebook}`].filter(Boolean).join('  |  ') : '';

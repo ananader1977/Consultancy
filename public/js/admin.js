@@ -176,6 +176,16 @@ function bookingTable(list, withRefundActions) {
       h('td', {}, h('button', { class: 'btn alt sm', onclick: () => detail(b.id) }, 'Open'),
         withRefundActions ? [' ', h('button', { class: 'btn ok sm', onclick: () => approve(b) }, 'Approve'), ' ', h('button', { class: 'btn danger sm', onclick: () => reject(b) }, 'Reject')] : null)))));
 }
+function discountBox(b) {
+  const pct = h('input', { type: 'number', min: 0, max: 100, step: '0.01', value: b.discount_pct || 0, class: 'narrow' });
+  return h('span', {}, pct, ' ', h('button', { class: 'btn alt sm', onclick: async () => {
+    const v = Number(pct.value);
+    if (!(v >= 0 && v <= 100)) return toast('Enter a discount between 0 and 100.');
+    if (v === 100 && !confirm('A 100% discount confirms this booking free of charge, with no payment. Continue?')) return;
+    const r = await run(() => A('POST', `/bookings/${b.id}/discount`, { percent: v }), v === 100 ? 'Booking confirmed free of charge' : 'Discount applied');
+    if (r) { dlg.close(); refresh(); if (r.booking.status === 'pending') detail(b.id); }
+  } }, 'Apply'), h('span', { class: 'small muted' }, ' 0-100%. Re-send the payment link after changing it.'));
+}
 async function approve(b) { if (confirm(`Are you sure you want to cancel?\n\nThis cancels ${b.reference} and refunds AED ${Number(b.total).toFixed(2)} to ${b.customer_name}.`) && await run(() => A('POST', `/bookings/${b.id}/refund/approve`, {}), 'Refund approved')) { dlg.close(); refresh(); } }
 async function reject(b) { if (await run(() => A('POST', `/bookings/${b.id}/refund/reject`, {}), 'Refund rejected')) { dlg.close(); refresh(); } }
 
@@ -212,7 +222,7 @@ async function detail(id) {
   if (b.status === 'refund_requested') btns.push(h('button', { class: 'btn ok', onclick: () => approve(b) }, 'Approve cancellation'), h('button', { class: 'btn danger', onclick: () => reject(b) }, 'Reject'));
   if (b.status === 'confirmed') btns.push(h('button', { class: 'btn danger', onclick: () => approve(b) }, 'Cancel & return payment'));
   modal(h('h2', {}, b.reference, ' ', badge(b.status), ' ', badge(b.payment_status)),
-    h('dl', { class: 'kv' }, h('dt', {}, 'When'), h('dd', {}, fmtRange(b.start, b.end)), h('dt', {}, 'Service'), h('dd', {}, `${b.service_name}${b.platform ? ' · ' + b.platform : ''}`), h('dt', {}, 'Total'), h('dd', {}, money(b.total)), h('dt', {}, 'Payment method'), h('dd', {}, PM_LABEL[b.payment_method] || b.payment_method || 'Card'),
+    h('dl', { class: 'kv' }, h('dt', {}, 'When'), h('dd', {}, fmtRange(b.start, b.end)), h('dt', {}, 'Service'), h('dd', {}, `${b.service_name}${b.platform ? ' · ' + b.platform : ''}`), h('dt', {}, 'Total'), h('dd', {}, money(b.total), b.discount_pct > 0 ? ` (${b.discount_pct}% off ${money(b.list_total)})` : ''), ...(b.status === 'pending' && b.payment_status === 'unpaid' ? [h('dt', {}, 'Discount %'), h('dd', {}, discountBox(b))] : []), h('dt', {}, 'Payment method'), h('dd', {}, PM_LABEL[b.payment_method] || b.payment_method || 'Card'),
       r.invoice ? [h('dt', {}, 'Invoice'), h('dd', {}, r.invoice.number, ' ', h('a', { href: `/api/admin/invoices/${r.invoice.id}/pdf`, target: '_blank', rel: 'noopener' }, 'PDF'))] : null,
       b.status === 'pending' && b.lock_expires ? [h('dt', {}, 'Pay by'), h('dd', {}, fmtStamp(b.lock_expires))] : null,
       h('dt', {}, 'Terms accepted'), h('dd', {}, b.terms_accepted_at ? fmtStamp(b.terms_accepted_at) : 'n/a (created by admin)'),
@@ -245,6 +255,7 @@ async function newBooking(slot) {
     h('label', {}, 'Service'), h('select', { name: 'serviceId' }, S.cfg.services.map((x) => h('option', { value: x.id }, `${x.name} – ${money(x.total)}`))),
     h('label', {}, 'Platform (online only)'), h('select', { name: 'platform' }, S.cfg.platforms.map((p) => h('option', {}, p))),
     h('label', {}, 'Name'), h('input', { name: 'name', required: true }), h('label', {}, 'Mobile'), h('input', { name: 'mobile', required: true }), h('label', {}, 'Email (optional)'), h('input', { name: 'email', type: 'email' }),
+    h('label', {}, 'Discount % (0-100, optional)'), h('input', { name: 'discountPct', type: 'number', min: 0, max: 100, step: '0.01', value: 0 }),
     h('label', {}, 'Payment method'), h('select', { name: 'paymentMethod' }, Object.entries(PM_LABEL).map(([v, l]) => h('option', { value: v, selected: v === 'cash' }, l))),
     h('label', { class: 'terms' }, h('input', { name: 'markPaid', type: 'checkbox' }), h('span', {}, 'Already paid – confirm now and issue the invoice (otherwise the client gets a card payment link)')), h('p', {}, h('button', { class: 'btn' }, 'Create booking')));
   modal(h('h2', {}, 'New booking'), f);

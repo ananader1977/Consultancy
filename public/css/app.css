@@ -94,3 +94,4 @@ table.fin .head td{background:#f4f1fa;font-weight:700;color:var(--brand)}table.f
 i.rev,.dot.rev{background:var(--brand)}i.exp,.dot.exp{background:#e0a030}.dot{display:inline-block;width:10px;height:10px;border-radius:2px}
 @media print{.noprint{display:none!important}}
 .btn.gap{margin:2px}
+input.narrow{width:110px;display:inline-block}

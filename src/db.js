@@ -204,6 +204,7 @@ export function openDb(dbPath) {
   const cols = db.prepare('PRAGMA table_info(bookings)').all().map((c) => c.name);
   if (!cols.includes('terms_accepted_at')) db.exec('ALTER TABLE bookings ADD COLUMN terms_accepted_at INTEGER');
   if (!cols.includes('payment_method')) db.exec("ALTER TABLE bookings ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'card'");
+  if (!cols.includes('discount_pct')) db.exec('ALTER TABLE bookings ADD COLUMN discount_pct REAL NOT NULL DEFAULT 0; ALTER TABLE bookings ADD COLUMN list_total REAL');
   if (!db.prepare('PRAGMA table_info(admins)').all().some((c) => c.name === 'sv')) db.exec('ALTER TABLE admins ADD COLUMN sv INTEGER NOT NULL DEFAULT 0');
   const ins = db.prepare('INSERT OR IGNORE INTO settings(key,value) VALUES(?,?)');
   for (const [k, v] of Object.entries(SETTING_DEFAULTS)) ins.run(k, v);

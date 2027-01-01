@@ -288,7 +288,7 @@ export function createService(ctx) {
     const info = q(`INSERT INTO invoices(number,booking_id,issued_at,supplier_name,supplier_address,supplier_trn,customer_name,customer_email,customer_mobile,
         description,appointment_text,net,vat_rate,vat,total,payment_ref,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'issued')`).run(
       `TMP-${crypto.randomUUID()}`, bookingId, ctx.now(), s.company_name, s.company_address, s.company_trn, b.customer_name, b.email, b.mobile,
-      `Session - ${b.service_name} (1 hour) - Ref ${b.reference}`, T.fmtRange(b.start_ts, b.end_ts), b.net, rate, b.vat, b.total, b.payment_ref,
+      `Session - ${b.service_name} (1 hour) - Ref ${b.reference}${b.discount_pct > 0 ? ` - ${b.discount_pct}% discount (list price AED ${Number(b.list_total).toFixed(2)})` : ''}`, T.fmtRange(b.start_ts, b.end_ts), b.net, rate, b.vat, b.total, b.payment_ref,
     );
     const id = Number(info.lastInsertRowid);
     const number = `INV-${T.yearOf(ctx.now())}-${String(id).padStart(6, '0')}`;
@@ -551,8 +551,36 @@ export function createService(ctx) {
     return r.booking;
   }
 
+  /** Admin: discount (0-100%) on a booking the client has not paid yet. 100% confirms it free of charge, with no payment. */
+  async function applyDiscount(id, percent, actor) {
+    const pct = Math.round(Number(percent) * 100) / 100;
+    if (!(pct >= 0 && pct <= 100)) throw new HttpError(400, 'The discount must be between 0 and 100%.');
+    mustBooking(id);
+    expireDue();
+    const cur = bookingById(id);
+    if (cur.status !== 'pending' || cur.payment_status !== 'unpaid') throw new HttpError(409, 'A discount can only be applied before the client has paid.');
+    const list = cur.list_total ?? cur.total;
+    const total = T.round2(list * (1 - pct / 100));
+    const net = T.round2(total / (1 + ctx.settings().vat_rate / 100));
+    q('UPDATE bookings SET list_total=?, discount_pct=?, total=?, net=?, vat=?, payment_session_id=NULL, updated_at=? WHERE id=?').run(list, pct, total, net, T.round2(total - net), ctx.now(), id);
+    // an open card checkout still holds the old amount: close it so the client is charged the new one
+    if (cur.payment_session_id) await ctx.payments.expireSession(cur.payment_session_id).catch(() => {});
+    audit(actor, 'booking.discount', id, `${pct}% (${list} -> ${total})`);
+    if (total === 0) {
+      const r = await handlePayment(id, `MANUAL-free-${ctx.now()}`, { actor });
+      if (r.conflict) throw new HttpError(409, 'The slot is no longer available for this booking.');
+    }
+    return bookingById(id);
+  }
+
   async function adminCreateBooking(input, actor, { markPaid = false } = {}) {
-    const { booking } = await createBooking(input, { actor, skipCheckout: true });
+    const pct = Number(input.discountPct || 0);
+    if (!(pct >= 0 && pct <= 100)) throw new HttpError(400, 'The discount must be between 0 and 100%.');
+    let { booking } = await createBooking(input, { actor, skipCheckout: true });
+    if (pct > 0) {
+      booking = await applyDiscount(booking.id, pct, actor);
+      if (booking.payment_status === 'paid') return { booking, payUrl: null }; // 100%: already confirmed
+    }
     if (markPaid) return { booking: await markPaidManually(booking.id, actor, { method: input.paymentMethod || 'cash', reference: input.paymentReference }), payUrl: null };
     if (booking.payment_method !== 'card') {
       // bank transfer / cash: hold the time and send the client the payment instructions
@@ -593,7 +621,7 @@ export function createService(ctx) {
   const publicAdminBooking = (b) => ({
     id: b.id, reference: b.reference, customer_name: b.customer_name, mobile: b.mobile, email: b.email, service_name: b.service_name,
     service_kind: b.service_kind, platform: b.platform, slot_id: b.slot_id, start: b.start_ts, end: b.end_ts, status: b.status,
-    payment_status: b.payment_status, payment_method: b.payment_method, total: b.total, vat: b.vat, net: b.net, invoice_number: b.invoice_number, meeting_link: b.meeting_link,
+    payment_status: b.payment_status, payment_method: b.payment_method, total: b.total, vat: b.vat, net: b.net, discount_pct: b.discount_pct, list_total: b.list_total, invoice_number: b.invoice_number, meeting_link: b.meeting_link,
     reschedule_count: b.reschedule_count, refund_reason: b.refund_reason, refund_ref: b.refund_ref, admin_notes: b.admin_notes,
     lock_expires: b.lock_expires, terms_accepted_at: b.terms_accepted_at, paid_at: b.paid_at, created_at: b.created_at, payment_ref: b.payment_ref,
   });
@@ -772,7 +800,7 @@ export function createService(ctx) {
   return {
     breakdown, generateSlots, expireDue, listAvailableSlots, createBooking, handlePayment, syncPayment, bookingByToken, lookup, manageView,
     invoiceToken, invoiceFull, reschedule, requestRefund, approveRefund, rejectRefund, adminUpdateBooking, cancelPending, markPaidManually,
-    adminCreateBooking, resetPreview, resetData, setSlotBlocked, adminCalendar, listBookings, dashboard, upcomingWithin, runReminders, updateSettings, upsertService,
+    adminCreateBooking, applyDiscount, resetPreview, resetData, setSlotBlocked, adminCalendar, listBookings, dashboard, upcomingWithin, runReminders, updateSettings, upsertService,
     feedEvents, bookingById, publicAdminBooking, audit, startPayment, sendPaymentLink, payLinkUrl, whatsappLink,
   };
 }
