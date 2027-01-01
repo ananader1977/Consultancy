@@ -16,11 +16,13 @@ const INK = '#1f2937';
 const MUTED = '#6b7280';
 const LINE = '#d1d5db';
 
-/** Render a UAE tax invoice (or tax credit note) as a PDF buffer. */
+/** Render an invoice (or credit note) as a PDF buffer. While VAT applied (vat_rate > 0) it is laid out as a UAE tax invoice. */
 export function renderInvoicePdf(inv, { creditNote = false, contact = null } = {}) {
   const docNo = creditNote ? inv.credit_note_number : inv.number;
   const docDate = creditNote ? inv.credit_note_at : inv.issued_at;
-  const pdf = new Pdf({ title: `${creditNote ? 'Tax Credit Note' : 'Tax Invoice'} ${creditNote ? docNo : inv.reference || docNo}`, author: inv.supplier_name });
+  const noVat = !(Number(inv.vat_rate) > 0);
+  const tax = noVat ? '' : 'Tax ';
+  const pdf = new Pdf({ title: `${creditNote ? `${tax}Credit Note` : `${tax}Invoice`} ${creditNote ? docNo : inv.reference || docNo}`, author: inv.supplier_name });
   const L = 45;
   const R = PAGE_W - 45;
   const sign = creditNote ? -1 : 1;
@@ -35,8 +37,8 @@ export function renderInvoicePdf(inv, { creditNote = false, contact = null } = {
   const lh = nameSize + 2;
   const nameTop = nameLines.length > 2 ? 38 : nameLines.length > 1 ? 44 : 50;
   nameLines.forEach((t, i) => pdf.text(t, nameX, nameTop + i * lh, { size: nameSize, bold: true, fill: INK }));
-  pdf.text(inv.supplier_trn ? `TRN: ${inv.supplier_trn}` : 'TRN: -', nameX, nameTop + (nameLines.length - 1) * lh + 15, { size: 10, fill: MUTED });
-  pdf.text(creditNote ? 'TAX CREDIT NOTE' : 'TAX INVOICE', R, 50, { size: 20, bold: true, align: 'right', fill: TEAL });
+  if (!noVat) pdf.text(inv.supplier_trn ? `TRN: ${inv.supplier_trn}` : 'TRN: -', nameX, nameTop + (nameLines.length - 1) * lh + 15, { size: 10, fill: MUTED });
+  pdf.text(creditNote ? `${tax.toUpperCase()}CREDIT NOTE` : `${tax.toUpperCase()}INVOICE`, R, 50, { size: 20, bold: true, align: 'right', fill: TEAL });
   pdf.text(`No. ${docNo}`, R, 68, { size: 11, bold: true, align: 'right', fill: INK });
   pdf.rect(L, 100, R - L, 3, { fill: TEAL });
 
@@ -70,15 +72,19 @@ export function renderInvoicePdf(inv, { creditNote = false, contact = null } = {
   const cols = { desc: L + 8, net: 380, vat: 450, total: R - 8 };
   pdf.rect(L, y, R - L, 24, { fill: TEAL });
   pdf.text('Description', cols.desc, y + 16, { size: 9, bold: true, fill: '#ffffff' });
-  pdf.text('Net (AED)', cols.net, y + 16, { size: 9, bold: true, align: 'right', fill: '#ffffff' });
-  pdf.text('VAT (AED)', cols.vat + 20, y + 16, { size: 9, bold: true, align: 'right', fill: '#ffffff' });
+  if (!noVat) {
+    pdf.text('Net (AED)', cols.net, y + 16, { size: 9, bold: true, align: 'right', fill: '#ffffff' });
+    pdf.text('VAT (AED)', cols.vat + 20, y + 16, { size: 9, bold: true, align: 'right', fill: '#ffffff' });
+  }
   pdf.text('Total (AED)', cols.total, y + 16, { size: 9, bold: true, align: 'right', fill: '#ffffff' });
   y += 24;
   const descLines = pdf.wrap(creditNote ? `Credit for: ${inv.description}` : inv.description, 290, 10);
   const rowH = Math.max(34, descLines.length * 13 + 16);
   descLines.forEach((t, i) => pdf.text(t, cols.desc, y + 20 + i * 13, { size: 10, fill: INK }));
-  pdf.text(money(sign * inv.net), cols.net, y + 20, { size: 10, align: 'right', fill: INK });
-  pdf.text(money(sign * inv.vat), cols.vat + 20, y + 20, { size: 10, align: 'right', fill: INK });
+  if (!noVat) {
+    pdf.text(money(sign * inv.net), cols.net, y + 20, { size: 10, align: 'right', fill: INK });
+    pdf.text(money(sign * inv.vat), cols.vat + 20, y + 20, { size: 10, align: 'right', fill: INK });
+  }
   pdf.text(money(sign * inv.total), cols.total, y + 20, { size: 10, align: 'right', fill: INK });
   y += rowH;
   pdf.line(L, y, R, y, { stroke: LINE });
@@ -89,14 +95,17 @@ export function renderInvoicePdf(inv, { creditNote = false, contact = null } = {
     pdf.text(v, R - 8, y, { size: bold ? 12 : 10, bold, align: 'right', fill: bold ? TEAL : INK });
     y += bold ? 22 : 18;
   };
-  label('Subtotal (excl. VAT)', money(sign * inv.net));
-  label(`VAT ${inv.vat_rate}%`, money(sign * inv.vat));
-  pdf.line(380, y - 10, R, y - 10, { stroke: LINE });
+  if (!noVat) {
+    label('Subtotal (excl. VAT)', money(sign * inv.net));
+    label(`VAT ${inv.vat_rate}%`, money(sign * inv.vat));
+    pdf.line(380, y - 10, R, y - 10, { stroke: LINE });
+  }
   label(`Total (AED)`, money(sign * inv.total), true);
 
+  if (noVat) { pdf.text('VAT is not applicable.', R - 8, y - 6, { size: 9, align: 'right', fill: MUTED }); y += 12; }
   y += 24;
   const via = /^MANUAL-bank_transfer/.test(inv.payment_ref || '') ? 'bank transfer' : /^MANUAL-cash/.test(inv.payment_ref || '') ? 'cash' : 'card';
-  pdf.text(creditNote ? `This tax credit note reverses the invoice above as the payment was returned${via === 'card' ? ' to the original card' : ''}.` : `Paid in full ${via === 'cash' ? 'in cash' : `by ${via}`}. Thank you.`, L, y, { size: 10, fill: INK });
+  pdf.text(creditNote ? `This ${tax.toLowerCase()}credit note reverses the invoice above as the payment was returned${via === 'card' ? ' to the original card' : ''}.` : `Paid in full ${via === 'cash' ? 'in cash' : `by ${via}`}. Thank you.`, L, y, { size: 10, fill: INK });
   pdf.line(L, 780, R, 780, { stroke: LINE });
   pdf.text(inv.supplier_name, PAGE_W / 2, 795, { size: 8, bold: true, align: 'center', fill: MUTED });
   const contactFoot = contact ? [contact.contact_phone, contact.contact_email, contact.facebook && `instagram.com/${contact.facebook}`].filter(Boolean).join('  |  ') : '';

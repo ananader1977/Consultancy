@@ -23,7 +23,7 @@ async function show() {
     h('dt', {}, T.service), h('dd', {}, (AR ? (b.kind === 'online' ? (b.platform ? `جلسة عن بُعد (${T.platformName(b.platform)})` : T.svcOnline) : T.svcOffline) : b.service + (b.platform ? ` (${b.platform})` : ''))), h('dt', {}, T.when), h('dd', {}, fmtRange(b.start, b.end)),
     h('dt', {}, T.total), h('dd', {}, money(b.total)),
     b.meetingLink ? [h('dt', {}, T.meetingLink), h('dd', {}, h('a', { href: b.meetingLink }, b.meetingLink))] : null,
-    b.invoiceNumber ? [h('dt', {}, T.taxInvoice), h('dd', {}, h('a', { href: `/api/invoices/${b.invoiceNumber}/pdf?t=${b.invoiceToken}`, target: '_blank', rel: 'noopener' }, T.downloadPdf))] : null))];
+    b.invoiceNumber ? [h('dt', {}, T.invoiceL), h('dd', {}, h('a', { href: `/api/invoices/${b.invoiceNumber}/pdf?t=${b.invoiceToken}`, target: '_blank', rel: 'noopener' }, T.downloadPdf))] : null))];
   if (b.status === 'pending') out.push(h('a', { class: 'btn', href: `/status.html?ref=${encodeURIComponent(ref)}&t=${encodeURIComponent(tok)}` }, T.continueToPay));
   if (b.status === 'confirmed') {
     const closed = b.changesLeft <= 0 ? T.noChangesLeft(b.maxChanges, b.changeWindowDays) : T.reschedClosed(b.freeRescheduleHours);

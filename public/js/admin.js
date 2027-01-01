@@ -59,7 +59,7 @@ const VIEWS = {
     clear(el).append(h('p', { class: 'right' }, h('a', { class: 'btn alt sm', href: '/api/admin/export.xlsx', download: '' }, 'Export to Excel (all data)')),
       h('div', { class: 'kpis' },
       h('div', { class: 'kpi big' }, h('b', {}, d.confirmed), 'Confirmed bookings'), h('div', { class: 'kpi' }, h('b', {}, d.upcoming), 'Upcoming'), h('div', { class: 'kpi' }, h('b', {}, d.today), 'Today'),
-      h('div', { class: 'kpi' }, h('b', {}, d.pending), 'Awaiting payment'), h('div', { class: 'kpi' }, h('b', {}, money(d.revenue.total)), 'Paid revenue (incl. VAT)')),
+      h('div', { class: 'kpi' }, h('b', {}, d.pending), 'Awaiting payment'), h('div', { class: 'kpi' }, h('b', {}, money(d.revenue.total)), 'Paid revenue')),
       h('div', { class: 'card' }, h('h2', {}, 'Confirmed per day, next 14 days'), h('div', { class: 'bars' }, d.days.map((x) => { const b = h('div', { title: `${x.label}: ${x.count}` }); b.style.height = `${(x.count / max) * 100}%`; return b; })),
         h('div', { class: 'small muted' }, `${d.days[0].label} → ${d.days[13].label}`)),
       h('div', { class: 'card' }, h('h2', {}, 'Next appointments'), d.next.length ? h('div', { class: 'tablewrap' }, bookingTable(d.next)) : h('p', { class: 'muted' }, 'None scheduled.')));
@@ -114,12 +114,12 @@ const VIEWS = {
       !r.invoices.length ? h('p', { class: 'muted' }, 'Invoices appear here once customers have paid.') : null));
   },
 
-  finance: (el) => financeView(el, S.cfg.today),
+  finance: (el) => financeView(el, S.cfg),
 
   async services(el) {
     const r = await A('GET', '/services');
     const rowFor = (s) => { const price = h('input', { type: 'number', min: 0, step: '0.01', value: s.price }); const name = h('input', { value: s.name }); const act = h('input', { type: 'checkbox', checked: !!s.active });
-      return h('div', { class: 'card' }, h('div', { class: 'row' }, h('div', {}, h('label', {}, 'Name'), name), h('div', {}, h('label', {}, `Price (\u20C3, ${S.cfg.pricesIncludeVat ? 'VAT incl.' : 'before VAT'})`), price)),
+      return h('div', { class: 'card' }, h('div', { class: 'row' }, h('div', {}, h('label', {}, 'Name'), name), h('div', {}, h('label', {}, `Price (\u20C3, ${S.cfg.vatRate > 0 ? (S.cfg.pricesIncludeVat ? 'VAT incl.' : 'before VAT') : 'VAT not applicable'})`), price)),
         h('label', { class: 'terms' }, act, h('span', {}, 'Active (shown to customers)')), h('p', {}, h('button', { class: 'btn', onclick: () => run(() => A('PUT', `/services/${s.id}`, { name: name.value, price: price.value, active: act.checked }), 'Saved') }, `Save ${s.name}`))); };
     clear(el).append(h('h2', {}, 'Services & prices'), h('p', { class: 'muted' }, 'Changes apply to new bookings only. Existing bookings keep the price they were booked at.'), ...r.services.map(rowFor));
   },
@@ -139,7 +139,7 @@ const VIEWS = {
     const pol = Object.fromEntries(POL.flatMap(([d]) => [[`${d}_text`, h('textarea', { rows: 10, value: s[`${d}_text`] || '' })], [`${d}_text_ar`, h('textarea', { rows: 10, value: s[`${d}_text_ar`] || '', dir: 'rtl', lang: 'ar' })]]));
     const polUi = POL.flatMap(([d, l]) => [h('label', {}, `${l} (English)`), pol[`${d}_text`], h('label', {}, `${l} (Arabic)`), pol[`${d}_text_ar`], h('p', { class: 'small muted' }, 'Preview: ', h('a', { href: `/terms.html?doc=${d}&lang=en`, target: '_blank', rel: 'noopener' }, 'English'), ' · ', h('a', { href: `/terms.html?doc=${d}&lang=ar`, target: '_blank', rel: 'noopener' }, 'العربية'))]);
     clear(el).append(h('div', { class: 'card' }, h('h2', {}, 'Settings'), h('div', { class: 'row' }, fields.map(([k, l]) => h('div', {}, h('label', {}, l), inputs[k]))),
-      h('label', {}, inc, ' Listed prices already include VAT'),
+      S.cfg.vatRate > 0 ? h('label', {}, inc, ' Listed prices already include VAT') : '',
       h('label', {}, payBank, ' Clients can choose bank transfer (shown only when an IBAN is filled in)'), h('label', {}, payCash, ' Clients can choose cash at the office (office sessions only)'),
       h('label', {}, 'Terms & Conditions (shown to clients, who must accept before payment)'), terms,
       h('label', {}, 'Terms & Conditions in Arabic (shown on the Arabic pages)'), termsAr,
@@ -185,7 +185,7 @@ function markPaidDialog(b) {
   const method = h('select', {}, Object.entries(PM_LABEL).map(([v, l]) => h('option', { value: v, selected: v === (b.payment_method || 'cash') }, l)));
   const ref = h('input', { placeholder: 'e.g. bank transfer reference / receipt no. (optional)', maxlength: 60 });
   modal(h('h2', {}, `Mark ${b.reference} as paid`),
-    h('p', { class: 'muted' }, `${b.customer_name} · ${money(b.total)}. This confirms the booking, issues the tax invoice and notifies the client.`),
+    h('p', { class: 'muted' }, `${b.customer_name} · ${money(b.total)}. This confirms the booking, issues the invoice and notifies the client.`),
     h('label', {}, 'Paid by'), method, h('label', {}, 'Reference'), ref,
     h('p', {}, h('button', { class: 'btn ok', onclick: async () => {
       if (!confirm(`Confirm payment of AED ${Number(b.total).toFixed(2)} by ${PM_LABEL[method.value].toLowerCase()} for ${b.reference}?`)) return;
@@ -246,6 +246,6 @@ async function newBooking(slot) {
     h('label', {}, 'Platform (online only)'), h('select', { name: 'platform' }, S.cfg.platforms.map((p) => h('option', {}, p))),
     h('label', {}, 'Name'), h('input', { name: 'name', required: true }), h('label', {}, 'Mobile'), h('input', { name: 'mobile', required: true }), h('label', {}, 'Email (optional)'), h('input', { name: 'email', type: 'email' }),
     h('label', {}, 'Payment method'), h('select', { name: 'paymentMethod' }, Object.entries(PM_LABEL).map(([v, l]) => h('option', { value: v, selected: v === 'cash' }, l))),
-    h('label', { class: 'terms' }, h('input', { name: 'markPaid', type: 'checkbox' }), h('span', {}, 'Already paid – confirm now and issue the tax invoice (otherwise the client gets a card payment link)')), h('p', {}, h('button', { class: 'btn' }, 'Create booking')));
+    h('label', { class: 'terms' }, h('input', { name: 'markPaid', type: 'checkbox' }), h('span', {}, 'Already paid – confirm now and issue the invoice (otherwise the client gets a card payment link)')), h('p', {}, h('button', { class: 'btn' }, 'Create booking')));
   modal(h('h2', {}, 'New booking'), f);
 }

@@ -24,8 +24,10 @@ function load(db) {
       add(i.credit_note_at, acct(i.m), 'refunds', -i.total);
     }
   }
+  const registered = Number(db.prepare("SELECT value FROM settings WHERE key='vat_rate'").get()?.value) > 0;
   for (const e of db.prepare('SELECT * FROM expenses').all()) {
-    expenses.push(e);
+    // not VAT-registered: VAT paid to suppliers cannot be recovered, so it is part of the cost
+    expenses.push(registered ? e : { ...e, net: e.net + e.vat, vat: 0 });
     add(e.date_ts, e.method, 'expenses', -(e.net + e.vat));
   }
   const moves = db.prepare('SELECT * FROM equity_moves').all();

@@ -23,9 +23,9 @@ async function load() {
     h('dt', {}, T.reference), h('dd', {}, h('b', {}, b.reference)), h('dt', {}, T.status), h('dd', {}, badge(b.status), ' ', badge(b.paymentStatus)),
     h('dt', {}, T.service), h('dd', {}, (AR ? (b.kind === 'online' ? (b.platform ? `جلسة عن بُعد (${T.platformName(b.platform)})` : T.svcOnline) : T.svcOffline) : b.service + (b.platform ? ` (${b.platform})` : ''))), h('dt', {}, T.when), h('dd', {}, fmtRange(b.start, b.end)),
     b.paymentMethod ? [h('dt', {}, T.payMethodDt), h('dd', {}, T.payMethod[b.paymentMethod] || b.paymentMethod)] : null,
-    h('dt', {}, T.total), h('dd', {}, money(b.total), h('span', { class: 'muted small' }, T.inclVatAmt(money(b.vat)))),
+    h('dt', {}, T.total), h('dd', {}, money(b.total), h('span', { class: 'muted small' }, ` (${T.noVat})`)),
     b.meetingLink ? [h('dt', {}, T.meetingLink), h('dd', {}, h('a', { href: b.meetingLink }, b.meetingLink))] : null,
-    b.invoiceNumber ? [h('dt', {}, T.taxInvoice), h('dd', {}, h('a', { href: `/api/invoices/${b.invoiceNumber}/pdf?t=${b.invoiceToken}`, target: '_blank', rel: 'noopener' }, `${b.invoiceNumber} (PDF)`))] : null)));
+    b.invoiceNumber ? [h('dt', {}, T.invoiceL), h('dd', {}, h('a', { href: `/api/invoices/${b.invoiceNumber}/pdf?t=${b.invoiceToken}`, target: '_blank', rel: 'noopener' }, `${b.invoiceNumber} (PDF)`))] : null)));
   const actions = h('p', { class: 'row' });
   if (b.status === 'pending') actions.append(h('a', { class: b.paymentMethod === 'card' ? 'btn' : 'btn alt', href: `/pay.html?ref=${encodeURIComponent(ref)}&t=${encodeURIComponent(t)}` }, b.paymentMethod === 'card' ? T.payNow : T.payByCard), h('a', { class: 'btn alt', href: '/' }, T.chooseAnother));
   if (b.status === 'confirmed' || b.status === 'refund_requested') actions.append(h('a', { class: 'btn', href: manage }, T.reschedOrRefund), h('button', { class: 'btn alt', onclick: () => print() }, T.print));

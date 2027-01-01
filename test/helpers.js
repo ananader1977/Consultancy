@@ -20,6 +20,8 @@ export async function startTestApp(overrides = {}, { frozenAt = START } = {}) {
   };
   config.whatsapp = { ...config.whatsapp, logWhenOff: true, ...(overrides.whatsapp || {}) };
   const ctx = createContext({ config, now: clock.now });
+  // production default is VAT not applicable; most tests exercise the 5% VAT maths, so they opt in to it (pass { vat0: true } to keep the default)
+  if (!overrides.vat0) ctx.db.prepare("UPDATE settings SET value='5' WHERE key='vat_rate'").run();
   const app = createWebApp(ctx);
   const server = app.server();
   await new Promise((r) => server.listen(0, '127.0.0.1', r));

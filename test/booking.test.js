@@ -412,20 +412,20 @@ describe('bookings without an email address', () => {
   });
 });
 
-describe('prices include VAT and the not-medical notice', () => {
+describe('VAT is not applicable and the not-medical notice', () => {
   let app;
-  before(async () => { app = await startTestApp(); });
+  before(async () => { app = await startTestApp({ vat0: true }); });
   after(() => app.close());
-  test('terms state prices include VAT and the service is not medical', async () => {
+  test('terms state VAT is not applicable and the service is not medical', async () => {
     const en = (await app.call('GET', '/api/terms')).body.text;
     const ar = (await app.call('GET', '/api/terms?lang=ar')).body.text;
-    assert.match(en, /include VAT at 5%/);
+    assert.match(en, /VAT is not applicable/);
     assert.match(en, /not linked to psychiatry/);
     assert.match(ar, /لا ترتبط دراساتنا أو نتائجها بالطب النفسي/);
-    assert.match(ar, /وتشمل ضريبة القيمة المضافة/);
+    assert.match(ar, /ضريبة القيمة المضافة غير مطبقة/);
     assert.doesNotMatch(en + ar, /999/);
     const cfg = (await app.call('GET', '/api/config')).body;
-    assert.equal(cfg.pricesIncludeVat, true);
+    assert.equal(cfg.vatRate, 0);
   });
 });
 
