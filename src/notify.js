@@ -152,11 +152,11 @@ export function createNotifier(ctx) {
       await sendBoth(b, s, {
         subject: `Booking confirmed - ${b.reference}`,
         headline: 'Your appointment is confirmed',
-        intro: 'Thank you - your payment was received and your appointment is confirmed. Your invoice and a calendar entry are attached.',
+        intro: inv ? 'Thank you - your payment was received and your appointment is confirmed. Your invoice and a calendar entry are attached.' : `Your appointment is confirmed. Payment of <b>${dh()}${money(b.total)}</b> is due after the session, and your invoice will be sent to you then. A calendar entry is attached.`,
         extraClient: `<p style="font-size:14px">You can change your appointment free of charge up to ${s.free_reschedule_hours} hours before it, up to ${s.max_changes} times within ${s.change_window_days} days.</p>`,
-        attachments: [invoiceAttachment(inv), icsAttachment(b, s, 'PUBLISH')],
+        attachments: [...(inv ? [invoiceAttachment(inv)] : []), icsAttachment(b, s, 'PUBLISH')],
         ownerSubject: `New confirmed booking - ${b.reference} - ${b.customer_name} - ${fmtStamp(b.start_ts)}`,
-        ownerNote: `New confirmed booking: payment received (${dh()}${money(b.total)}).`,
+        ownerNote: inv ? `New confirmed booking: payment received (${dh()}${money(b.total)}).` : `New confirmed booking, POST-PAID: ${dh()}${money(b.total)} to be collected after the session.`,
         waKind: 'confirmation',
       });
     },
@@ -202,7 +202,7 @@ export function createNotifier(ctx) {
       await sendBoth(b, s, {
         subject: `Booking cancelled - ${b.reference}`,
         headline: 'Your booking was cancelled',
-        intro: 'Your unpaid booking request was cancelled and the time is no longer reserved. No payment was taken. You are welcome to book again at any time.',
+        intro: 'Your booking was cancelled and the time is no longer reserved. No payment was taken. You are welcome to book again at any time.',
         ownerNote: `Unpaid booking ${escHtml(b.reference)} was cancelled.`,
         manage: false,
       });

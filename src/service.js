@@ -260,7 +260,8 @@ export function createService(ctx) {
     if (b.payment_status !== 'unpaid') return { already: true, booking: b };
     if (b.status === 'cancelled' || b.status === 'refunded') return { conflict: true, booking: b };
     const slot = q('SELECT * FROM slots WHERE id=?').get(b.slot_id);
-    if (!slot || slot.blocked || slot.start_ts <= ctx.now()) return { conflict: true, booking: b };
+    const postpaid = b.status === 'confirmed'; // already accepted: its slot is ours, even after the session took place
+    if (!postpaid && (!slot || slot.blocked || slot.start_ts <= ctx.now())) return { conflict: true, booking: b };
     if (b.status === 'expired') {
       // late payment: honour it only if nobody else took the slot meanwhile (the unique index decides)
       try {
@@ -360,7 +361,7 @@ export function createService(ctx) {
   function manageView(b) {
     const s = ctx.settings();
     const hoursLeft = (b.start_ts - ctx.now()) / T.HOUR;
-    const paid = b.payment_status === 'paid' && b.status === 'confirmed';
+    const paid = ['paid', 'unpaid'].includes(b.payment_status) && b.status === 'confirmed'; // unpaid + confirmed = accepted as post-paid
     return {
       reference: b.reference, name: b.customer_name, service: b.service_name, kind: b.service_kind, platform: b.platform,
       start: b.start_ts, end: b.end_ts, status: b.status, paymentStatus: b.payment_status, total: b.total, vat: b.vat, net: b.net,
@@ -397,7 +398,7 @@ export function createService(ctx) {
       expireDue();
       const b = mustBooking(id);
       const okStatus = by === 'admin' ? ['confirmed', 'refund_requested'] : ['confirmed'];
-      if (!okStatus.includes(b.status) || b.payment_status !== 'paid') throw new HttpError(409, 'Only confirmed, paid bookings can be rescheduled.');
+      if (!okStatus.includes(b.status) || !['paid', 'unpaid'].includes(b.payment_status)) throw new HttpError(409, 'Only confirmed bookings can be rescheduled.');
       if (b.start_ts <= now) throw new HttpError(409, 'This appointment has already started.');
       if (by === 'customer' && (b.start_ts - now) / T.HOUR < s.free_reschedule_hours) {
         throw new HttpError(403, `Free rescheduling closes ${s.free_reschedule_hours} hours before the appointment. Please contact us.`);
@@ -429,14 +430,18 @@ export function createService(ctx) {
   function requestRefund(id, reason) {
     const updated = tx(() => {
       const b = mustBooking(id);
-      if (b.status !== 'confirmed' || b.payment_status !== 'paid') throw new HttpError(409, 'Only confirmed, paid bookings can be cancelled.');
+      if (b.status !== 'confirmed' || !['paid', 'unpaid'].includes(b.payment_status)) throw new HttpError(409, 'Only confirmed bookings can be cancelled.');
       const hrs = ctx.settings().cancel_hours;
       if ((b.start_ts - ctx.now()) / T.HOUR < hrs) throw new HttpError(403, `Cancellation is possible up to ${hrs} hours before the appointment. Please contact us.`);
+      if (b.payment_status === 'unpaid') { // post-paid: nothing was paid, so nothing to refund
+        q("UPDATE bookings SET status='cancelled', refund_reason=?, updated_at=? WHERE id=?").run(clampStr(reason, 500), ctx.now(), b.id);
+        return bookingById(b.id);
+      }
       q("UPDATE bookings SET status='refund_requested', refund_reason=?, updated_at=? WHERE id=?").run(clampStr(reason, 500), ctx.now(), b.id);
       return bookingById(b.id);
     });
-    audit('customer', 'cancellation.requested', updated.id, updated.refund_reason);
-    ctx.background(ctx.notifier.refundRequested(updated));
+    audit('customer', updated.status === 'cancelled' ? 'booking.cancelled' : 'cancellation.requested', updated.id, updated.refund_reason);
+    ctx.background(updated.status === 'cancelled' ? ctx.notifier.bookingCancelled(updated) : ctx.notifier.refundRequested(updated));
     return updated;
   }
 
@@ -530,7 +535,7 @@ export function createService(ctx) {
 
   function cancelPending(id, actor = 'admin') {
     const b = mustBooking(id);
-    if (b.status !== 'pending' || b.payment_status !== 'unpaid') throw new HttpError(409, 'Only unpaid, pending bookings can be cancelled here. Paid bookings must be refunded.');
+    if (!['pending', 'confirmed'].includes(b.status) || b.payment_status !== 'unpaid') throw new HttpError(409, 'Only unpaid bookings can be cancelled here. Paid bookings must be refunded.');
     q("UPDATE bookings SET status='cancelled', updated_at=? WHERE id=?").run(ctx.now(), id);
     if (b.payment_session_id) ctx.background(ctx.payments.expireSession(b.payment_session_id).catch(() => {}));
     audit(actor, 'booking.cancelled', id);
@@ -543,12 +548,29 @@ export function createService(ctx) {
     const b = mustBooking(id);
     if (b.payment_status !== 'unpaid') throw new HttpError(409, 'This booking is already settled.');
     const m = method === undefined ? b.payment_method : String(method);
-    if (!PAY_METHODS.includes(m)) throw new HttpError(400, 'Payment method must be card, bank_transfer or cash.');
+    if (!PAY_METHODS.includes(m)) throw new HttpError(400, m === 'postpaid' ? 'Choose how the client paid: card, bank transfer or cash.' : 'Payment method must be card, bank_transfer or cash.');
     q('UPDATE bookings SET payment_method=? WHERE id=?').run(m, id);
     const ref = clampStr(reference, 60).replace(/[^\w\-./ ]/g, '');
     const r = await handlePayment(id, `MANUAL-${m}-${ref || ctx.now()}`, { actor });
     if (r.conflict) throw new HttpError(409, 'The slot is no longer available for this booking.');
     return r.booking;
+  }
+
+  /** Admin: accept a pending booking without payment. It is confirmed now; the admin records the payment after the service ("Mark paid" then issues the invoice). */
+  async function acceptPostpaid(id, actor) {
+    mustBooking(id);
+    expireDue();
+    const b = bookingById(id);
+    if (b.status !== 'pending' || b.payment_status !== 'unpaid') throw new HttpError(409, 'Only unpaid, pending bookings can be accepted as post-paid.');
+    if (b.start_ts <= ctx.now()) throw new HttpError(409, 'This appointment has already started.');
+    const s = ctx.settings();
+    const link = b.meeting_link || (b.service_kind === 'online' ? (b.platform === 'Zoom' ? s.zoom_link : b.platform === 'Microsoft Teams' ? s.teams_link : '') || '' : '');
+    q("UPDATE bookings SET status='confirmed', payment_method='postpaid', lock_expires=NULL, payment_session_id=NULL, meeting_link=?, updated_at=? WHERE id=?").run(link, ctx.now(), id);
+    if (b.payment_session_id) await ctx.payments.expireSession(b.payment_session_id).catch(() => {});
+    audit(actor, 'booking.postpaid', id, `AED ${b.total} payable after the service`);
+    const nb = bookingById(id);
+    ctx.background(ctx.notifier.bookingConfirmed(nb, null));
+    return nb;
   }
 
   /** Admin: discount (0-100%) on a booking the client has not paid yet. 100% confirms it free of charge, with no payment. */
@@ -558,7 +580,7 @@ export function createService(ctx) {
     mustBooking(id);
     expireDue();
     const cur = bookingById(id);
-    if (cur.status !== 'pending' || cur.payment_status !== 'unpaid') throw new HttpError(409, 'A discount can only be applied before the client has paid.');
+    if (!['pending', 'confirmed'].includes(cur.status) || cur.payment_status !== 'unpaid') throw new HttpError(409, 'A discount can only be applied before the client has paid.');
     const list = cur.list_total ?? cur.total;
     const total = T.round2(list * (1 - pct / 100));
     const net = T.round2(total / (1 + ctx.settings().vat_rate / 100));
@@ -576,11 +598,13 @@ export function createService(ctx) {
   async function adminCreateBooking(input, actor, { markPaid = false } = {}) {
     const pct = Number(input.discountPct || 0);
     if (!(pct >= 0 && pct <= 100)) throw new HttpError(400, 'The discount must be between 0 and 100%.');
-    let { booking } = await createBooking(input, { actor, skipCheckout: true });
+    const postpaid = input.paymentMethod === 'postpaid';
+    let { booking } = await createBooking(postpaid ? { ...input, paymentMethod: 'cash' } : input, { actor, skipCheckout: true });
     if (pct > 0) {
       booking = await applyDiscount(booking.id, pct, actor);
       if (booking.payment_status === 'paid') return { booking, payUrl: null }; // 100%: already confirmed
     }
+    if (postpaid) return { booking: await acceptPostpaid(booking.id, actor), payUrl: null };
     if (markPaid) return { booking: await markPaidManually(booking.id, actor, { method: input.paymentMethod || 'cash', reference: input.paymentReference }), payUrl: null };
     if (booking.payment_method !== 'card') {
       // bank transfer / cash: hold the time and send the client the payment instructions
@@ -661,7 +685,8 @@ export function createService(ctx) {
     expireDue();
     const where = [];
     const args = [];
-    if (status && status !== 'all') {
+    if (status === 'postpaid_due') where.push("status='confirmed' AND payment_status='unpaid'");
+    else if (status && status !== 'all') {
       where.push('status=?');
       args.push(status);
     }
@@ -685,6 +710,7 @@ export function createService(ctx) {
     const pending = one("SELECT COUNT(*) n FROM bookings WHERE status='pending'").n;
     const refundRequests = one("SELECT COUNT(*) n FROM bookings WHERE status='refund_requested'").n;
     const refunded = one("SELECT COUNT(*) n FROM bookings WHERE status='refunded'").n;
+    const due = one("SELECT COUNT(*) n, COALESCE(SUM(total),0) total FROM bookings WHERE status='confirmed' AND payment_status='unpaid'");
     const rev = one("SELECT COALESCE(SUM(total),0) total, COALESCE(SUM(net),0) net, COALESCE(SUM(vat),0) vat FROM bookings WHERE payment_status='paid'");
     const next = q("SELECT * FROM bookings WHERE status IN ('confirmed','refund_requested') AND start_ts>? ORDER BY start_ts LIMIT 6").all(now).map(publicAdminBooking);
     const days = [];
@@ -693,7 +719,7 @@ export function createService(ctx) {
       const d = today + i * T.DAY;
       days.push({ date: T.dateKey(d), label: T.fmtDate(d).slice(0, 8), count: counts.filter((r) => r.start_ts >= d && r.start_ts < d + T.DAY).length });
     }
-    return { confirmed, upcoming, today: todayN, pending, refundRequests, refunded, revenue: { total: T.round2(rev.total), net: T.round2(rev.net), vat: T.round2(rev.vat) }, next, days };
+    return { confirmed, upcoming, today: todayN, pending, refundRequests, refunded, postpaidDue: due.n, postpaidDueTotal: T.round2(due.total), revenue: { total: T.round2(rev.total), net: T.round2(rev.net), vat: T.round2(rev.vat) }, next, days };
   }
 
   // ---- reminders ---------------------------------------------------------------------------
@@ -800,7 +826,7 @@ export function createService(ctx) {
   return {
     breakdown, generateSlots, expireDue, listAvailableSlots, createBooking, handlePayment, syncPayment, bookingByToken, lookup, manageView,
     invoiceToken, invoiceFull, reschedule, requestRefund, approveRefund, rejectRefund, adminUpdateBooking, cancelPending, markPaidManually,
-    adminCreateBooking, applyDiscount, resetPreview, resetData, setSlotBlocked, adminCalendar, listBookings, dashboard, upcomingWithin, runReminders, updateSettings, upsertService,
+    adminCreateBooking, applyDiscount, acceptPostpaid, resetPreview, resetData, setSlotBlocked, adminCalendar, listBookings, dashboard, upcomingWithin, runReminders, updateSettings, upsertService,
     feedEvents, bookingById, publicAdminBooking, audit, startPayment, sendPaymentLink, payLinkUrl, whatsappLink,
   };
 }

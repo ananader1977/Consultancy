@@ -59,7 +59,7 @@ const VIEWS = {
     clear(el).append(h('p', { class: 'right' }, h('a', { class: 'btn alt sm', href: '/api/admin/export.xlsx', download: '' }, 'Export to Excel (all data)')),
       h('div', { class: 'kpis' },
       h('div', { class: 'kpi big' }, h('b', {}, d.confirmed), 'Confirmed bookings'), h('div', { class: 'kpi' }, h('b', {}, d.upcoming), 'Upcoming'), h('div', { class: 'kpi' }, h('b', {}, d.today), 'Today'),
-      h('div', { class: 'kpi' }, h('b', {}, d.pending), 'Awaiting payment'), h('div', { class: 'kpi' }, h('b', {}, money(d.revenue.total)), 'Paid revenue')),
+      h('div', { class: 'kpi' }, h('b', {}, d.pending), 'Awaiting payment'), d.postpaidDue ? h('div', { class: 'kpi' }, h('b', {}, money(d.postpaidDueTotal)), `Post-paid, to collect (${d.postpaidDue})`) : '', h('div', { class: 'kpi' }, h('b', {}, money(d.revenue.total)), 'Paid revenue')),
       h('div', { class: 'card' }, h('h2', {}, 'Confirmed per day, next 14 days'), h('div', { class: 'bars' }, d.days.map((x) => { const b = h('div', { title: `${x.label}: ${x.count}` }); b.style.height = `${(x.count / max) * 100}%`; return b; })),
         h('div', { class: 'small muted' }, `${d.days[0].label} → ${d.days[13].label}`)),
       h('div', { class: 'card' }, h('h2', {}, 'Next appointments'), d.next.length ? h('div', { class: 'tablewrap' }, bookingTable(d.next)) : h('p', { class: 'muted' }, 'None scheduled.')));
@@ -95,7 +95,7 @@ const VIEWS = {
     const box = h('div', { class: 'tablewrap' });
     const load = async () => { const r = await A('GET', `/bookings?status=${status}&q=${encodeURIComponent(q)}`); box.replaceChildren(r.bookings.length ? bookingTable(r.bookings) : h('p', { class: 'muted' }, 'No bookings.')); };
     clear(el).append(h('div', { class: 'row' },
-      h('select', { onchange: (e) => { status = e.target.value; load(); } }, ['all', 'confirmed', 'pending', 'refund_requested', 'refunded', 'expired', 'cancelled'].map((s) => h('option', { value: s }, s.replace('_', ' ')))),
+      h('select', { onchange: (e) => { status = e.target.value; load(); } }, ['all', 'postpaid_due', 'confirmed', 'pending', 'refund_requested', 'refunded', 'expired', 'cancelled'].map((s) => h('option', { value: s }, s === 'postpaid_due' ? 'post-paid: to collect' : s.replace('_', ' ')))),
       h('input', { type: 'search', placeholder: 'Search name, email, mobile, ref', oninput: (e) => { q = e.target.value; clearTimeout(load.t); load.t = setTimeout(load, 250); } }),
       h('button', { class: 'btn', onclick: () => newBooking() }, '+ New booking')), box);
     load();
@@ -192,7 +192,7 @@ async function reject(b) { if (await run(() => A('POST', `/bookings/${b.id}/refu
 const deliveryText = (d) => !d ? '' : d.status === 'sent' ? `Email sent to ${d.email}.` : d.status === 'none' ? 'No email on this booking (WhatsApp only).' : `EMAIL NOT SENT to ${d.email}: ${d.error || d.status}`;
 const PM_LABEL = { card: 'Card', bank_transfer: 'Bank transfer', cash: 'Cash' };
 function markPaidDialog(b) {
-  const method = h('select', {}, Object.entries(PM_LABEL).map(([v, l]) => h('option', { value: v, selected: v === (b.payment_method || 'cash') }, l)));
+  const method = h('select', {}, Object.entries(PM_LABEL).map(([v, l]) => h('option', { value: v, selected: v === (PM_LABEL[b.payment_method] ? b.payment_method : 'cash') }, l)));
   const ref = h('input', { placeholder: 'e.g. bank transfer reference / receipt no. (optional)', maxlength: 60 });
   modal(h('h2', {}, `Mark ${b.reference} as paid`),
     h('p', { class: 'muted' }, `${b.customer_name} · ${money(b.total)}. This confirms the booking, issues the invoice and notifies the client.`),
@@ -219,10 +219,15 @@ async function detail(id) {
   } }, b.status === 'pending' ? 'Send link by WhatsApp' : 'WhatsApp client'));
   if (b.status === 'pending') btns.push(h('button', { class: 'btn', onclick: async () => { const r = await run(async () => { await save(); return A('POST', `/bookings/${id}/payment-link`, {}); }); if (r) { toast(`Payment link ready (valid until ${fmtStamp(r.booking.lock_expires)}, copied). ${deliveryText(r.delivery)}`, 12000); try { await navigator.clipboard.writeText(r.payUrl); } catch { /* clipboard blocked */ } refresh(); } } }, 'Send payment link'));
   if (b.status === 'pending') btns.push(h('button', { class: 'btn ok', onclick: () => markPaidDialog(b) }, 'Mark paid'), h('button', { class: 'btn danger', onclick: async () => { if (confirm('Are you sure you want to cancel?') && await run(() => A('POST', `/bookings/${id}/cancel`, {}), 'Cancelled')) { dlg.close(); refresh(); } } }, 'Cancel'));
+  if (b.status === 'pending') btns.push(h('button', { class: 'btn alt', onclick: async () => {
+    if (!confirm(`Accept ${b.reference} as post-paid?\n\nThe booking is confirmed now and ${b.customer_name} pays AED ${Number(b.total).toFixed(2)} after the service.`)) return;
+    if (await run(() => A('POST', `/bookings/${id}/postpaid`, {}), 'Accepted as post-paid')) { dlg.close(); refresh(); }
+  } }, 'Accept as post-paid'));
+  if (b.status === 'confirmed' && b.payment_status === 'unpaid') btns.push(h('button', { class: 'btn ok', onclick: () => markPaidDialog(b) }, 'Service done: mark paid'), h('button', { class: 'btn danger', onclick: async () => { if (confirm('Are you sure you want to cancel?') && await run(() => A('POST', `/bookings/${id}/cancel`, {}), 'Cancelled')) { dlg.close(); refresh(); } } }, 'Cancel'));
   if (b.status === 'refund_requested') btns.push(h('button', { class: 'btn ok', onclick: () => approve(b) }, 'Approve cancellation'), h('button', { class: 'btn danger', onclick: () => reject(b) }, 'Reject'));
-  if (b.status === 'confirmed') btns.push(h('button', { class: 'btn danger', onclick: () => approve(b) }, 'Cancel & return payment'));
+  if (b.status === 'confirmed' && b.payment_status === 'paid') btns.push(h('button', { class: 'btn danger', onclick: () => approve(b) }, 'Cancel & return payment'));
   modal(h('h2', {}, b.reference, ' ', badge(b.status), ' ', badge(b.payment_status)),
-    h('dl', { class: 'kv' }, h('dt', {}, 'When'), h('dd', {}, fmtRange(b.start, b.end)), h('dt', {}, 'Service'), h('dd', {}, `${b.service_name}${b.platform ? ' · ' + b.platform : ''}`), h('dt', {}, 'Total'), h('dd', {}, money(b.total), b.discount_pct > 0 ? ` (${b.discount_pct}% off ${money(b.list_total)})` : ''), ...(b.status === 'pending' && b.payment_status === 'unpaid' ? [h('dt', {}, 'Discount %'), h('dd', {}, discountBox(b))] : []), h('dt', {}, 'Payment method'), h('dd', {}, PM_LABEL[b.payment_method] || b.payment_method || 'Card'),
+    h('dl', { class: 'kv' }, h('dt', {}, 'When'), h('dd', {}, fmtRange(b.start, b.end)), h('dt', {}, 'Service'), h('dd', {}, `${b.service_name}${b.platform ? ' · ' + b.platform : ''}`), h('dt', {}, 'Total'), h('dd', {}, money(b.total), b.discount_pct > 0 ? ` (${b.discount_pct}% off ${money(b.list_total)})` : ''), ...(['pending', 'confirmed'].includes(b.status) && b.payment_status === 'unpaid' ? [h('dt', {}, 'Discount %'), h('dd', {}, discountBox(b))] : []), h('dt', {}, 'Payment method'), h('dd', {}, b.payment_method === 'postpaid' && b.payment_status === 'unpaid' ? 'Post-paid: client pays after the service' : PM_LABEL[b.payment_method] || b.payment_method || 'Card'),
       r.invoice ? [h('dt', {}, 'Invoice'), h('dd', {}, r.invoice.number, ' ', h('a', { href: `/api/admin/invoices/${r.invoice.id}/pdf`, target: '_blank', rel: 'noopener' }, 'PDF'))] : null,
       b.status === 'pending' && b.lock_expires ? [h('dt', {}, 'Pay by'), h('dd', {}, fmtStamp(b.lock_expires))] : null,
       h('dt', {}, 'Terms accepted'), h('dd', {}, b.terms_accepted_at ? fmtStamp(b.terms_accepted_at) : 'n/a (created by admin)'),
@@ -256,7 +261,7 @@ async function newBooking(slot) {
     h('label', {}, 'Platform (online only)'), h('select', { name: 'platform' }, S.cfg.platforms.map((p) => h('option', {}, p))),
     h('label', {}, 'Name'), h('input', { name: 'name', required: true }), h('label', {}, 'Mobile'), h('input', { name: 'mobile', required: true }), h('label', {}, 'Email (optional)'), h('input', { name: 'email', type: 'email' }),
     h('label', {}, 'Discount % (0-100, optional)'), h('input', { name: 'discountPct', type: 'number', min: 0, max: 100, step: '0.01', value: 0 }),
-    h('label', {}, 'Payment method'), h('select', { name: 'paymentMethod' }, Object.entries(PM_LABEL).map(([v, l]) => h('option', { value: v, selected: v === 'cash' }, l))),
+    h('label', {}, 'Payment method'), h('select', { name: 'paymentMethod' }, [...Object.entries(PM_LABEL), ['postpaid', 'Pay after the service (post-paid)']].map(([v, l]) => h('option', { value: v, selected: v === 'cash' }, l))),
     h('label', { class: 'terms' }, h('input', { name: 'markPaid', type: 'checkbox' }), h('span', {}, 'Already paid – confirm now and issue the invoice (otherwise the client gets a card payment link)')), h('p', {}, h('button', { class: 'btn' }, 'Create booking')));
   modal(h('h2', {}, 'New booking'), f);
 }

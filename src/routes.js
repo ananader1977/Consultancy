@@ -284,6 +284,7 @@ export function registerRoutes(app, ctx) {
     res.json({ booking: svc.publicAdminBooking(await svc.markPaidManually(idParam(req), req.admin.email, { method: body.method, reference: body.reference })) });
   });
   app.post('/api/admin/bookings/:id/discount', admin, async (req, res) => res.json({ booking: svc.publicAdminBooking(await svc.applyDiscount(idParam(req), (await req.json()).percent, req.admin.email)) }));
+  app.post('/api/admin/bookings/:id/postpaid', admin, async (req, res) => res.json({ booking: svc.publicAdminBooking(await svc.acceptPostpaid(idParam(req), req.admin.email)) }));
   app.post('/api/admin/bookings/:id/cancel', admin, (req, res) => res.json({ booking: svc.publicAdminBooking(svc.cancelPending(idParam(req), req.admin.email)) }));
 
   // ======================== admin: finance (P&L, cash flow, balance sheet) ========================
