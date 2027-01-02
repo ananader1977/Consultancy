@@ -568,3 +568,21 @@ test('logout and password change end every other admin session', async () => {
     assert.equal(await me(a2), 401);
   } finally { await app.close(); }
 });
+
+test('admin can reschedule a past appointment to the future, then cancel and refund it; the client cannot', async () => {
+  const app = await startTestApp();
+  try {
+    await app.login();
+    const b = await app.book(app.slot(2, 10).id); await app.pay(b);
+    const id = app.ctx.db.prepare('SELECT id FROM bookings WHERE reference=?').get(b.body.reference).id;
+    app.clock.advance(3 * 24 * 3600 * 1000); // the appointment is now in the past
+    await app.login();
+    assert.equal((await app.call('POST', `/api/admin/bookings/${id}/refund/approve`, {}, { admin: true })).status, 409, 'no refund for a past appointment');
+    const client = await app.call('POST', `/api/manage/${b.body.reference}/reschedule`, { t: b.body.token, slotId: app.slot(6, 10).id });
+    assert.ok([403, 409].includes(client.status), 'client is refused');
+    const moved = await app.call('POST', `/api/admin/bookings/${id}/reschedule`, { slotId: app.slot(6, 10).id }, { admin: true });
+    assert.equal(moved.status, 200);
+    assert.equal((await app.call('POST', `/api/admin/bookings/${id}/refund/approve`, {}, { admin: true })).status, 200);
+    assert.equal(app.ctx.db.prepare('SELECT status FROM bookings WHERE id=?').get(id).status, 'refunded');
+  } finally { await app.close(); }
+});

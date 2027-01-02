@@ -399,7 +399,8 @@ export function createService(ctx) {
       const b = mustBooking(id);
       const okStatus = by === 'admin' ? ['confirmed', 'refund_requested'] : ['confirmed'];
       if (!okStatus.includes(b.status) || !['paid', 'unpaid'].includes(b.payment_status)) throw new HttpError(409, 'Only confirmed bookings can be rescheduled.');
-      if (b.start_ts <= now) throw new HttpError(409, 'This appointment has already started.');
+      // admin may move a past appointment to a future slot (e.g. to then cancel and refund it); clients may not
+      if (by !== 'admin' && b.start_ts <= now) throw new HttpError(409, 'This appointment has already started.');
       if (by === 'customer' && (b.start_ts - now) / T.HOUR < s.free_reschedule_hours) {
         throw new HttpError(403, `Free rescheduling closes ${s.free_reschedule_hours} hours before the appointment. Please contact us.`);
       }

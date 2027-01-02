@@ -244,7 +244,7 @@ async function reschedulePicker(b) {
   const list = h('div', { class: 'slotlist' });
   const fill = () => list.replaceChildren(...(byDay.get(sel.value) || []).map((s) => h('button', { class: 'slot', onclick: async () => { if (!confirm(`Move ${b.reference} (${b.customer_name})\nfrom ${fmtRange(b.start, b.end)}\nto ${fmtRange(s.start, s.end)}?\n\nThe client will be notified.`)) return; if (await run(() => A('POST', `/bookings/${b.id}/reschedule`, { slotId: s.id }), 'Rescheduled')) { dlg.close(); refresh(); } } }, `${fmtTime(s.start)}`)));
   sel.addEventListener('change', fill); fill();
-  modal(h('h2', {}, `Reschedule ${b.reference}`), h('p', { class: 'muted' }, 'Admin can move bookings at any time (no 24h limit). The customer is notified.'), sel, list);
+  modal(h('h2', {}, `Reschedule ${b.reference}`), h('p', { class: 'muted' }, 'Admin can move bookings at any time, even past appointments (no 24h limit). The customer is notified. To refund a past appointment: move it to a future slot, then use "Cancel & return payment".'), sel, list);
 }
 function slotMenu(s) {
   modal(h('h2', {}, `${dow(s.start)} ${dayLabel(s.start)} ${fmtTime(s.start)}`), h('p', { class: 'row' },
